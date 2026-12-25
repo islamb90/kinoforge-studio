@@ -104,7 +104,59 @@ app.post('/api/pipeline/generate', async (req, res) => {
   }
 });
 
-// Step 07: Final Exported MP4 Inspection (Gemini 2.5 Video+Audio Multimodal QC + FFprobe Audit)
+// 100% Free Real-Motion 3D WebGL/GLSL Cinema Movie Renderer (Zero Paid APIs, Zero Static Stills)
+app.post('/api/generate/free-3d-movie', (_req, res) => {
+  const id = `free3d-${Date.now()}`;
+  const outFilename = `${id}.mp4`;
+  const outPath = path.join(RENDERS_DIR, outFilename);
+  const job = {
+    id,
+    title: 'HORIZON ZERO — 3D WebGL CinemaScope (Free)',
+    status: 'rendering' as const,
+    progress: 12,
+    format: 'mp4' as const,
+    width: 1280,
+    height: 720,
+    fps: 24,
+    engine: 'ffmpeg-cinema' as const,
+    durationSec: 16,
+    logs: ['Launching 4-way parallel 3D WebGL/GLSL raymarched renderer (0% static stills)...'],
+    createdAt: new Date().toISOString(),
+  };
+  registerRenderJob(job);
+
+  const scriptPath = path.resolve(process.cwd(), 'server', 'webgl3d', 'renderMovie.py');
+  import('node:child_process').then(({ spawn }) => {
+    const proc = spawn('python3', [scriptPath, outPath]);
+    proc.stdout.on('data', (chunk: Buffer) => {
+      const line = chunk.toString().trim();
+      if (line) {
+        job.logs = [...job.logs.slice(-10), line];
+        if (line.includes('Act ')) job.progress = Math.min(88, job.progress + 18);
+      }
+    });
+    proc.on('close', (code) => {
+      if (code === 0) {
+        import('node:fs').then((fsMod) => {
+          const stat = fsMod.statSync(outPath);
+          job.outputUrl = `/renders/${outFilename}`;
+          job.fileSizeBytes = stat.size;
+          job.progress = 100;
+          job.status = 'completed';
+          job.completedAt = new Date().toISOString();
+          job.logs.push(`Free 3D CinemaScope Movie ready (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+        });
+      } else {
+        job.status = 'failed';
+        job.error = `3D renderer exited with code ${code}`;
+      }
+    });
+  });
+
+  res.status(202).json({ job });
+});
+
+// Step 07: Final Exported MP4 Inspection (Gemini 3 Flash Video+Audio Multimodal QC + FFprobe Audit)
 app.post('/api/pipeline/qc-video', async (req, res) => {
   try {
     const { videoUrl, language = 'ar' } = req.body as {

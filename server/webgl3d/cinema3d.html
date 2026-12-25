@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>KinoForge 3D WebGL Real-Motion Cinema Renderer</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      #gl, #hud {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="gl" width="960" height="540"></canvas>
+    <canvas id="hud" width="960" height="540"></canvas>
+
+    <script>
+      const glCanvas = document.getElementById('gl');
+      const hudCanvas = document.getElementById('hud');
+      const hud = hudCanvas.getContext('2d');
+      const gl = glCanvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true });
+
+      const vsSrc = `#version 300 es
+        in vec2 a_pos;
+        out vec2 v_uv;
+        void main() {
+          v_uv = a_pos * 0.5 + 0.5;
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const fsSrc = `#version 300 es
+        precision highp float;
+        in vec2 v_uv;
+        out vec4 outColor;
+
+        uniform vec2 u_res;
+        uniform float u_time;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p = m * p * 2.02;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // Sharp circular bokeh/star particles (never blocky!)
+        float starLayer(vec2 uv, float scale, float t, vec2 drift) {
+          vec2 gv = fract((uv + drift * t) * scale) - 0.5;
+          vec2 id = floor((uv + drift * t) * scale);
+          float r = hash21(id);
+          if (r < 0.72) return 0.0;
+          vec2 off = vec2(hash21(id + 13.7) - 0.5, hash21(id + 41.3) - 0.5) * 0.65;
+          float d = length(gv - off);
+          float size = mix(0.025, 0.075, fract(r * 17.3));
+          float twinkle = 0.55 + 0.45 * sin(t * 4.5 + r * 31.0);
+          return smoothstep(size, 0.0, d) * twinkle;
+        }
+
+        mat2 rot(float a) {
+          float c = cos(a), s = sin(a);
+          return mat2(c, -s, s, c);
+        }
+
+        float sdBox(vec3 p, vec3 b) {
+          vec3 q = abs(p) - b;
+          return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+        }
+
+        float sdTorus(vec3 p, vec2 t) {
+          vec2 q = vec2(length(p.xz) - t.x, p.y);
+          return length(q) - t.y;
+        }
+
+        // ============================================================
+        // ACT I (0-4s): REAL 3D MARTIAN CANYON, MONOLITH & FLYING SHIP
+        // ============================================================
+        vec2 mapMars(vec3 p, float t) {
+          float dune = p.y + 1.45 - 0.85 * fbm(p.xz * 0.22 + vec2(0.0, t * 0.05));
+          vec2 res = vec2(dune, 1.0);
+
+          // Colossal stepped brutalist obsidian monolith
+          vec3 mp = p - vec3(0.4, 2.3, 10.5);
+          mp.xz *= rot(0.28);
+          float mono = sdBox(mp, vec3(1.15, 4.6, 0.75));
+          float base = sdBox(mp - vec3(0.0, -2.7, 0.0), vec3(2.05, 1.8, 1.35));
+          float notch = sdBox(mp - vec3(0.0, 0.4, -0.7), vec3(0.14, 4.4, 0.2));
+          mono = max(min(mono, base), -notch);
+          if (mono < res.x) res = vec2(mono, 2.0);
+
+          // Real 3D sleek angular recon spacecraft gliding smoothly toward monolith
+          vec3 shipPos = vec3(-2.3 + t * 0.88, -0.05 + sin(t * 2.1) * 0.14, 3.2 + t * 0.95);
+          vec3 sp = p - shipPos;
+          sp.xy *= rot(-0.14 + sin(t * 1.4) * 0.06);
+          sp.xz *= rot(-0.35);
+          float hull = sdBox(sp, vec3(0.36, 0.075, 0.18)) - 0.03;
+          float wing = sdBox(sp - vec3(0.0, -0.015, 0.04), vec3(0.68, 0.02, 0.11));
+          float ship = min(hull, wing);
+          if (ship < res.x) res = vec2(ship, 3.0);
+
+          return res;
+        }
+
+        vec3 renderAct1(vec2 uv, float t) {
+          vec3 ro = vec3(-0.8 + t * 0.26, 0.55 + t * 0.1, -2.8 + t * 0.75);
+          vec3 ta = vec3(0.35, 1.15, 10.5);
+          vec3 ww = normalize(ta - ro);
+          vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+          vec3 vv = cross(uu, ww);
+          vec3 rd = normalize(uv.x * uu + uv.y * vv + 1.45 * ww);
+
+          vec3 sunDir = normalize(vec3(-0.62, 0.22, 0.75));
+          float sunDot = max(dot(rd, sunDir), 0.0);
+
+          // Rich Dune bronze/slate twilight sky
+          vec3 sky = mix(vec3(0.06, 0.04, 0.035), vec3(0.46, 0.24, 0.11), pow(1.0 - max(rd.y, 0.0), 2.5));
+          sky += vec3(1.0, 0.62, 0.26) * pow(sunDot, 12.0) * 1.15;
+          sky += vec3(0.42, 0.22, 0.10) * fbm(rd.xz / (abs(rd.y) + 0.22) * 1.5 + vec2(t * 0.28, 0.0)) * 0.28;
+
+          float dist = 0.0;
+          float mat = -1.0;
+          for (int i = 0; i < 88; i++) {
+            vec3 p = ro + rd * dist;
+            vec2 h = mapMars(p, t);
+            if (h.x < 0.004 || dist > 36.0) {
+              mat = h.y;
+              break;
+            }
+            dist += h.x * 0.85;
+          }
+
+          vec3 col = sky;
+          if (dist < 36.0) {
+            vec3 p = ro + rd * dist;
+            vec2 e = vec2(0.015, 0.0);
+            vec3 n = normalize(vec3(
+              mapMars(p + e.xyy, t).x - mapMars(p - e.xyy, t).x,
+              mapMars(p + e.yxy, t).x - mapMars(p - e.yxy, t).x,
+              mapMars(p + e.yyx, t).x - mapMars(p - e.yyx, t).x
+            ));
+            float diff = max(dot(n, sunDir), 0.0);
+            float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.2);
+
+            if (mat < 1.5) {
+              // Dramatic sculpted dark-amber desert dunes
+              float ripple = 0.85 + 0.15 * sin(p.x * 3.2 + fbm(p.xz * 1.2) * 4.0);
+              col = vec3(0.24, 0.12, 0.055) * ripple * (0.14 + 1.25 * diff) + vec3(0.85, 0.45, 0.16) * rim * 0.22;
+            } else if (mat < 2.5) {
+              // Deep obsidian carved monolith with glowing tungsten energy core
+              float seam = smoothstep(0.14, 0.0, abs(p.x - 0.4)) * (0.7 + 0.3 * sin(t * 3.8 + p.y * 1.8));
+              col = vec3(0.025, 0.028, 0.036) * (0.2 + 0.9 * diff) + vec3(1.0, 0.56, 0.15) * (rim * 0.55 + seam * 2.8);
+            } else {
+              // Matte tactical ship hull + glowing engine burn
+              col = vec3(0.06, 0.07, 0.09) * (0.3 + 0.9 * diff) + vec3(1.0, 0.65, 0.24) * rim * 1.2;
+            }
+            float fog = 1.0 - exp(-dist * 0.036);
+            col = mix(col, sky, clamp(fog, 0.0, 0.78));
+          }
+
+          // Volumetric golden searchlight beam from flying recon ship
+          vec3 shipPos = vec3(-2.3 + t * 0.88, -0.05 + sin(t * 2.1) * 0.14, 3.2 + t * 0.95);
+          vec3 beamDir = normalize(vec3(0.42, -0.32, 0.85));
+          float beamAcc = 0.0;
+          for (int i = 0; i < 16; i++) {
+            float s = 1.4 + float(i) * 0.65;
+            vec3 sp = ro + rd * s;
+            vec3 toShip = sp - shipPos;
+            float proj = dot(toShip, beamDir);
+            if (proj > 0.0 && proj < 8.5) {
+              float perp = length(toShip - beamDir * proj);
+              float cone = 0.14 + proj * 0.16;
+              beamAcc += smoothstep(cone, 0.0, perp) * exp(-proj * 0.24) * 0.15;
+            }
+          }
+          col += vec3(1.0, 0.66, 0.24) * beamAcc;
+
+          // Crisp floating golden atmospheric dust motes
+          col += vec3(1.0, 0.76, 0.42) * starLayer(uv, 10.0, t, vec2(-0.18, 0.05)) * 0.55;
+          col += vec3(1.0, 0.65, 0.30) * starLayer(uv, 18.0, t, vec2(-0.32, 0.08)) * 0.35;
+          return col;
+        }
+
+        // ============================================================
+        // ACT II (4-8s): REAL 3D HIGH-SPEED TUNNEL INTERCEPTOR CHASE
+        // ============================================================
+        vec3 renderAct2(vec2 uv, float t) {
+          float speed = t * 19.0;
+          vec3 ro = vec3(sin(t * 1.6) * 0.24, -0.45 + sin(t * 11.0) * 0.012, speed);
+          vec3 rd = normalize(vec3(uv.x + sin(t * 1.6) * 0.05, uv.y - 0.04, 1.38));
+
+          vec3 col = vec3(0.01, 0.012, 0.016);
+          float dist = 0.0;
+          bool hitRoad = false;
+          for (int i = 0; i < 72; i++) {
+            vec3 p = ro + rd * dist;
+            float curveX = sin(p.z * 0.045) * 1.8;
+            vec2 tp = vec2(p.x - curveX, p.y - 0.5);
+            float cyl = 2.6 - length(tp);
+            float road = p.y + 1.05;
+            float d = min(cyl, road);
+            if (d < 0.008 || dist > 55.0) {
+              hitRoad = (road < cyl);
+              break;
+            }
+            dist += d * 0.85;
+          }
+
+          if (dist < 55.0) {
+            vec3 p = ro + rd * dist;
+            float curveX = sin(p.z * 0.045) * 1.8;
+            float localX = p.x - curveX;
+
+            float rib = smoothstep(0.86, 0.98, abs(sin(p.z * 0.55)));
+            float ceilingLight = smoothstep(0.65, 0.96, sin(p.z * 0.65)) * smoothstep(0.65, 0.0, abs(localX));
+            float sideStrips = smoothstep(0.92, 0.99, sin(p.z * 1.1)) * smoothstep(0.22, 0.0, abs(p.y + 0.1));
+
+            if (hitRoad) {
+              float lane = smoothstep(0.05, 0.02, abs(localX)) * step(0.0, sin(p.z * 1.3));
+              float wetNoise = fbm(vec2(localX * 4.5, p.z * 0.35));
+              vec3 roadCol = vec3(0.025, 0.03, 0.04) + vec3(0.45, 0.35, 0.22) * lane * 0.55;
+              roadCol += vec3(0.95, 0.56, 0.20) * (0.2 + 0.8 * wetNoise) * smoothstep(1.25, 0.0, abs(localX)) * (0.35 + 0.65 * max(0.0, sin(p.z * 0.65)));
+              float carZ = speed + 4.4 + sin(t * 2.1) * 0.35;
+              float behindCar = smoothstep(carZ + 0.4, carZ - 5.2, p.z) * step(p.z, carZ);
+              float carX = sin(carZ * 0.045) * 1.8 + sin(t * 2.6) * 0.35;
+              roadCol += vec3(1.0, 0.16, 0.05) * behindCar * smoothstep(0.82, 0.0, abs(p.x - carX)) * (0.65 + 0.35 * wetNoise);
+              col = roadCol;
+            } else {
+              float tex = fbm(vec2(atan(p.y - 0.5, localX) * 4.0, p.z * 0.45));
+              col = vec3(0.08, 0.075, 0.07) * (0.45 + 0.55 * tex) * (1.0 - rib * 0.35);
+              col += vec3(1.0, 0.72, 0.34) * ceilingLight * 2.3 * step(1.2, p.y);
+              col += vec3(0.28, 0.66, 0.96) * sideStrips * 0.75;
+            }
+            float fog = 1.0 - exp(-dist * 0.042);
+            col = mix(col, vec3(0.09, 0.06, 0.04), fog);
+          }
+
+          // Sculpted aerodynamic widebody hypercar silhouette (tapered coupe + rear wing + twin wheels)
+          vec2 carScreen = vec2(sin(t * 2.6) * 0.12, -0.14 + sin(t * 14.0) * 0.004);
+          vec2 cp = uv - carScreen;
+          float ax = abs(cp.x);
+          // Lower tapered fender profile
+          float lowerW = mix(0.23, 0.19, smoothstep(-0.07, 0.04, cp.y));
+          float fender = smoothstep(0.008, 0.0, max(ax - lowerW, abs(cp.y + 0.015) - 0.055));
+          // Sloped fastback roof
+          float roofW = mix(0.15, 0.085, smoothstep(0.03, 0.105, cp.y));
+          float cabin = smoothstep(0.008, 0.0, max(ax - roofW, abs(cp.y - 0.062) - 0.04));
+          // Rear wing & wide tires
+          float wing = smoothstep(0.005, 0.0, max(ax - 0.21, abs(cp.y - 0.065) - 0.008));
+          float tires = smoothstep(0.008, 0.0, max(abs(ax - 0.175) - 0.042, abs(cp.y + 0.07) - 0.032));
+          float carMask = clamp(fender + cabin + wing + tires, 0.0, 1.0);
+
+          // Metallic tungsten highlight along roof & rear deck
+          float carHighlight = smoothstep(0.025, 0.0, abs(cp.y - 0.04)) * smoothstep(0.21, 0.0, ax) * 0.32;
+          vec3 carCol = vec3(0.025, 0.028, 0.036) + vec3(0.95, 0.62, 0.28) * carHighlight;
+          col = mix(col, carCol, carMask);
+
+          // Crisp razor-thin LED taillight signature + dual amber exhaust glow
+          float tailBar = exp(-length((cp - vec2(0.0, 0.005)) * vec2(5.2, 165.0)));
+          float tailEdges = exp(-length((vec2(ax - 0.155, cp.y - 0.005)) * vec2(18.0, 95.0)));
+          float exhaust = exp(-length((vec2(ax - 0.08, cp.y + 0.048)) * vec2(26.0, 55.0)));
+          col += vec3(1.0, 0.14, 0.04) * (tailBar * 1.4 + tailEdges * 2.1);
+          col += vec3(1.0, 0.58, 0.16) * exhaust * 0.85;
+
+          // Flying golden drift sparks shooting past camera
+          for (int i = 0; i < 18; i++) {
+            float fi = float(i);
+            float cycle = fract(t * (1.3 + fract(fi * 0.37)) + fi * 0.19);
+            vec2 sp = carScreen + vec2((hash21(vec2(fi, floor(t * 2.5))) - 0.5) * 0.34 - cycle * 0.38 * sign(fi - 8.5), -0.085 - cycle * 0.18 + sin(cycle * 6.0) * 0.025);
+            float dSpark = length((uv - sp) * vec2(1.0, 4.2));
+            col += vec3(1.0, 0.72, 0.24) * smoothstep(0.015, 0.002, dSpark) * (1.0 - cycle);
+          }
+
+          return col;
+        }
+
+        // ============================================================
+        // ACT III (8-12s): REAL 3D NORTH ATLANTIC STORM & LIGHTNING
+        // ============================================================
+        float oceanHeight(vec2 p, float t) {
+          float h = 0.0;
+          h += sin(p.x * 0.65 + t * 2.4 + p.y * 0.35) * 0.42;
+          h += sin(p.x * -0.42 + p.y * 0.85 + t * 3.1) * 0.32;
+          h += (fbm(p * 0.55 + vec2(t * 0.9, -t * 1.3)) - 0.5) * 0.75;
+          h += (fbm(p * 1.65 - vec2(t * 1.6, t * 1.2)) - 0.5) * 0.22;
+          return h;
+        }
+
+        vec3 renderAct3(vec2 uv, float t) {
+          vec2 ruv = uv * rot(sin(t * 1.8) * 0.065);
+          vec3 ro = vec3(0.0, 1.55 + sin(t * 2.2) * 0.28, t * 2.4);
+          vec3 rd = normalize(vec3(ruv.x, ruv.y - 0.14 + cos(t * 1.8) * 0.04, 1.45));
+
+          float flash1 = pow(max(0.0, sin(t * 5.2) * sin(t * 13.7)), 10.0);
+          float flash2 = pow(max(0.0, cos(t * 3.9 + 1.1) * sin(t * 17.3)), 12.0);
+          float lightning = clamp(flash1 * 1.6 + flash2 * 1.4, 0.0, 1.4);
+
+          float clouds = fbm(rd.xz / (abs(rd.y) + 0.22) * 0.9 + vec2(t * 0.22, -t * 0.15));
+          vec3 sky = mix(vec3(0.02, 0.04, 0.06), vec3(0.08, 0.13, 0.18), clouds);
+          sky += vec3(0.55, 0.74, 0.95) * lightning * smoothstep(0.35, 0.85, clouds);
+
+          if (lightning > 0.22 && rd.y > 0.04) {
+            float boltX = 0.28 + (fbm(vec2(rd.y * 12.0, floor(t * 8.0))) - 0.5) * 0.16;
+            float bolt = exp(-abs(ruv.x - boltX) * 90.0) * smoothstep(0.02, 0.15, ruv.y);
+            sky += vec3(0.85, 0.93, 1.0) * bolt * lightning * 2.8;
+          }
+
+          vec3 col = sky;
+          if (rd.y < 0.12) {
+            float dist = 0.5;
+            bool hit = false;
+            for (int i = 0; i < 68; i++) {
+              vec3 p = ro + rd * dist;
+              float h = p.y - oceanHeight(p.xz, t);
+              if (h < 0.02 || dist > 38.0) {
+                hit = (dist < 38.0);
+                break;
+              }
+              dist += max(0.08, h * 0.55);
+            }
+            if (hit) {
+              vec3 p = ro + rd * dist;
+              vec2 e = vec2(0.06, 0.0);
+              vec3 n = normalize(vec3(
+                oceanHeight(p.xz - e.xy, t) - oceanHeight(p.xz + e.xy, t),
+                0.12,
+                oceanHeight(p.xz - e.yx, t) - oceanHeight(p.xz + e.yx, t)
+              ));
+              float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+              vec3 lightDir = normalize(vec3(0.35, 0.55, 0.75));
+              float spec = pow(max(dot(reflect(rd, n), lightDir), 0.0), 28.0);
+              float foam = smoothstep(0.55, 0.92, oceanHeight(p.xz, t) + fbm(p.xz * 2.2) * 0.35);
+
+              vec3 waterBase = vec3(0.012, 0.045, 0.065);
+              col = mix(waterBase, sky * 1.25, fresnel * 0.75);
+              col += vec3(0.75, 0.88, 1.0) * spec * (0.6 + lightning * 1.8);
+              col += vec3(1.0, 0.58, 0.18) * pow(max(0.0, dot(reflect(rd, n), normalize(vec3(-0.15, 0.14, 0.98)))), 18.0) * 1.3;
+              col = mix(col, vec3(0.68, 0.76, 0.82), foam * 0.55);
+              col = mix(col, sky, 1.0 - exp(-dist * 0.055));
+            }
+          }
+
+          vec2 beaconPos = vec2(-0.14, 0.02 + sin(t * 2.8) * 0.022);
+          float bGlow = exp(-length((ruv - beaconPos) * vec2(6.5, 16.0)));
+          col += vec3(1.0, 0.62, 0.22) * bGlow * 1.45;
+
+          float rain = pow(noise(vec2(ruv.x * 55.0 + ruv.y * 12.0, ruv.y * 8.0 + t * 24.0)), 9.0);
+          col += vec3(0.75, 0.85, 0.95) * rain * 0.65;
+
+          return col;
+        }
+
+        // ============================================================
+        // ACT IV (12-16s): REAL 3D SOLAR ECLIPSE RING & GOD-RAYS
+        // ============================================================
+        vec3 renderAct4(vec2 uv, float t) {
+          vec3 ro = vec3(0.0, 0.0, -4.8 + t * 0.42);
+          vec3 rd = normalize(vec3(uv, 1.6));
+
+          float dOrb = length(uv);
+          float angle = atan(uv.y, uv.x);
+          float rays = 0.55 + 0.45 * fbm(vec2(angle * 4.5 + t * 0.4, dOrb * 3.0 - t * 0.7));
+          vec3 col = vec3(0.01, 0.011, 0.015);
+          col += vec3(1.0, 0.56, 0.16) * exp(-abs(dOrb - 0.28) * 10.5) * (0.75 + 0.65 * rays);
+          col += vec3(1.0, 0.78, 0.42) * exp(-dOrb * 3.8) * 0.42 * rays;
+
+          float dist = 0.0;
+          for (int i = 0; i < 64; i++) {
+            vec3 p = ro + rd * dist;
+            vec3 q = p;
+            q.xz *= rot(t * 0.65);
+            q.xy *= rot(0.38);
+            float ring = sdTorus(q, vec2(1.45, 0.11));
+            float core = length(p) - 0.82;
+            float d = min(ring, core);
+            if (d < 0.005 || dist > 16.0) {
+              if (dist < 16.0) {
+                vec3 n = normalize(q);
+                float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.4);
+                col = vec3(0.015, 0.018, 0.024) + vec3(1.0, 0.58, 0.18) * rim * 1.45;
+              }
+              break;
+            }
+            dist += d * 0.85;
+          }
+
+          // Crisp circular floating space embers & stars
+          col += vec3(1.0, 0.78, 0.46) * starLayer(uv, 14.0, t, vec2(0.04, -0.08)) * 0.9;
+          col += vec3(0.85, 0.92, 1.0) * starLayer(uv, 26.0, t, vec2(-0.02, -0.04)) * 0.55;
+          return col;
+        }
+
+        vec3 aces(vec3 x) {
+          return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+          float t = u_time;
+
+          vec3 col;
+          float leak = 0.0;
+          if (t < 4.0) {
+            col = renderAct1(uv, t);
+            if (t < 0.55) col *= smoothstep(0.0, 0.55, t);
+            if (t > 3.68) leak = smoothstep(3.68, 4.0, t);
+          } else if (t < 8.0) {
+            float lt = t - 4.0;
+            col = renderAct2(uv, lt);
+            if (lt < 0.28) leak = 1.0 - lt / 0.28;
+            if (lt > 3.68) leak = smoothstep(3.68, 4.0, lt);
+          } else if (t < 12.0) {
+            float lt = t - 8.0;
+            col = renderAct3(uv, lt);
+            if (lt < 0.28) leak = 1.0 - lt / 0.28;
+            if (lt > 3.68) leak = smoothstep(3.68, 4.0, lt);
+          } else {
+            float lt = t - 12.0;
+            col = renderAct4(uv, lt);
+            if (lt < 0.35) leak = 1.0 - lt / 0.35;
+            if (lt > 3.35) col *= smoothstep(4.0, 3.35, lt);
+          }
+
+          if (leak > 0.001) {
+            col += vec3(1.0, 0.48, 0.14) * leak * 1.35 * (0.65 + 0.35 * (1.0 - v_uv.x));
+          }
+
+          float streak = exp(-abs(uv.y) * 30.0) * 0.055;
+          col += vec3(1.0, 0.72, 0.38) * streak;
+
+          col = aces(col);
+          col = pow(col, vec3(1.0 / 2.2));
+          float vig = 1.0 - dot(uv * 0.65, uv * 0.65);
+          col *= clamp(vig, 0.32, 1.0);
+          float grain = (hash21(gl_FragCoord.xy + fract(t * 37.0)) - 0.5) * 0.028;
+          col += grain;
+
+          if (v_uv.y < 0.115 || v_uv.y > 0.885) {
+            col = vec3(0.0);
+          }
+
+          outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compile(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s));
+        }
+        return s;
+      }
+
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      const uRes = gl.getUniformLocation(prog, 'u_res');
+      const uTime = gl.getUniformLocation(prog, 'u_time');
+
+      function drawHud(t) {
+        const w = hudCanvas.width;
+        const h = hudCanvas.height;
+        hud.clearRect(0, 0, w, h);
+
+        let subtitle = '';
+        if (t >= 0.35 && t < 3.7) subtitle = 'THE STORM SWALLOWED THE HORIZON — THEN WE SAW THE MONOLITH.';
+        else if (t >= 4.3 && t < 7.7) subtitle = 'NO SIGNAL. NO ESCAPE. ONLY VELOCITY THROUGH THE DARK.';
+        else if (t >= 8.3 && t < 11.7) subtitle = 'BEYOND THE ENDLESS WAVES LIES THE LAST FRONTIER.';
+
+        if (subtitle) {
+          hud.save();
+          hud.font = `600 ${Math.round(h * 0.032)}px "Inter", system-ui, sans-serif`;
+          hud.textAlign = 'center';
+          const tw = hud.measureText(subtitle).width;
+          hud.fillStyle = 'rgba(8, 9, 12, 0.58)';
+          hud.beginPath();
+          hud.roundRect((w - tw) / 2 - 18, h * 0.81 - 15, tw + 36, 34, 6);
+          hud.fill();
+          hud.fillStyle = '#F4F2EE';
+          hud.fillText(subtitle, w / 2, h * 0.81 + 8);
+          hud.restore();
+        }
+
+        if (t >= 12.2 && t <= 15.85) {
+          const p = Math.min(1, (t - 12.2) / 0.8);
+          const fadeOut = t > 15.1 ? Math.max(0, (15.85 - t) / 0.75) : 1;
+          const alpha = p * fadeOut;
+
+          hud.save();
+          hud.globalAlpha = alpha;
+          hud.textAlign = 'center';
+
+          hud.fillStyle = '#E59A3C';
+          hud.font = `600 ${Math.round(h * 0.028)}px monospace`;
+          hud.fillText('A KINOFORGE 3D CINEMASCOPE PRODUCTION', w / 2, h * 0.37);
+
+          const barW = Math.round(w * 0.24 * p);
+          hud.fillRect((w - barW) / 2, h * 0.405, barW, 2.5);
+
+          hud.fillStyle = '#F4F2EE';
+          hud.shadowColor = 'rgba(0, 0, 0, 0.85)';
+          hud.shadowBlur = 22;
+          hud.font = `700 ${Math.round(h * 0.13)}px "Inter", system-ui, sans-serif`;
+          hud.fillText('HORIZON ZERO', w / 2, h * 0.545);
+
+          hud.shadowBlur = 0;
+          hud.fillStyle = '#E0DDD6';
+          hud.font = `500 ${Math.round(h * 0.026)}px monospace`;
+          hud.fillText('REAL-TIME 3D RAYMARCHED CINEMA · 2.39:1', w / 2, h * 0.625);
+          hud.restore();
+        }
+      }
+
+      window.renderAt = (t) => {
+        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+        gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+        gl.uniform1f(uTime, t);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        drawHud(t);
+        return true;
+      };
+
+      window.renderAt(1.8);
+    </script>
+  </body>
+</html>
