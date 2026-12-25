@@ -227,6 +227,51 @@ export const ShortsInspector: React.FC<ShortsInspectorProps> = ({
           .SRT
         </button>
       </div>
+
+      <div className="divider" />
+
+      <div className="control-group">
+        <div className="control-label">
+          <span>Pixar 3D Long-Form Story Engine</span>
+          <span className="control-value">9:16 ≤ 3m · 16:9 ≤ 15m</span>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ flex: 1 }}
+            onClick={async () => {
+              const res = await fetch('/api/generate/pixar-longform', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: 'vertical', maxDurationSec: 180 }),
+              });
+              const data = await res.json();
+              onToast(res.ok ? `Started 9:16 Vertical Pixar render (up to 3m): ${data.job?.id}` : data.error);
+            }}
+          >
+            <Sparkles size={14} />
+            Vertical 9:16 (3m)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ flex: 1 }}
+            onClick={async () => {
+              const res = await fetch('/api/generate/pixar-longform', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: 'horizontal', maxDurationSec: 900 }),
+              });
+              const data = await res.json();
+              onToast(res.ok ? `Started 16:9 Full Story Pixar render (up to 15m): ${data.job?.id}` : data.error);
+            }}
+          >
+            <Sparkles size={14} />
+            Horizontal 16:9 (15m)
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

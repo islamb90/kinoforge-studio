@@ -156,6 +156,77 @@ app.post('/api/generate/free-3d-movie', (_req, res) => {
   res.status(202).json({ job });
 });
 
+// 100% Free Pixar 3D Long-Form Story Renderer (Vertical 9:16 up to 3 min / Horizontal 16:9 up to 15 min)
+app.post('/api/generate/pixar-longform', (req, res) => {
+  const { mode = 'vertical', maxDurationSec } = (req.body || {}) as {
+    mode?: 'vertical' | 'horizontal';
+    maxDurationSec?: number;
+  };
+  const safeMode = mode === 'horizontal' ? 'horizontal' : 'vertical';
+  const maxLimit = safeMode === 'horizontal' ? 900 : 180;
+  const clampedDur = Math.max(30, Math.min(maxLimit, Number(maxDurationSec) || maxLimit));
+  const id = `pixar-${safeMode}-${Date.now()}`;
+  const outFilename = `${id}.mp4`;
+  const outPath = path.join(RENDERS_DIR, outFilename);
+
+  const job = {
+    id,
+    title:
+      safeMode === 'horizontal'
+        ? `Pixar 3D Full Story (16:9 · up to ${Math.round(clampedDur / 60)}m)`
+        : `Pixar 3D Vertical Story (9:16 · up to ${Math.round(clampedDur / 60)}m)`,
+    status: 'rendering' as const,
+    progress: 10,
+    format: 'mp4' as const,
+    width: safeMode === 'horizontal' ? 1280 : 720,
+    height: safeMode === 'horizontal' ? 720 : 1280,
+    fps: 24,
+    engine: 'ffmpeg-cinema' as const,
+    durationSec: clampedDur,
+    logs: [`Launching 4-core Pixar 3D Long-Form renderer (${safeMode}, max ${clampedDur}s)...`],
+    createdAt: new Date().toISOString(),
+  };
+  registerRenderJob(job);
+
+  const scriptPath = path.resolve(process.cwd(), 'server', 'webgl3d', 'renderPixarLongForm.py');
+  import('node:child_process').then(({ spawn }) => {
+    const proc = spawn('python3', [
+      scriptPath,
+      '--mode',
+      safeMode,
+      '--max-duration',
+      String(clampedDur),
+      '--out',
+      outPath,
+    ]);
+    proc.stdout.on('data', (chunk: Buffer) => {
+      const line = chunk.toString().trim();
+      if (line) {
+        job.logs = [...job.logs.slice(-10), line];
+        job.progress = Math.min(92, job.progress + 18);
+      }
+    });
+    proc.on('close', (code) => {
+      if (code === 0) {
+        import('node:fs').then((fsMod) => {
+          const stat = fsMod.statSync(outPath);
+          job.outputUrl = `/renders/${outFilename}`;
+          job.fileSizeBytes = stat.size;
+          job.progress = 100;
+          job.status = 'completed';
+          job.completedAt = new Date().toISOString();
+          job.logs.push(`Pixar 3D ${safeMode} MP4 ready (${(stat.size / (1024 * 1024)).toFixed(2)} MB)`);
+        });
+      } else {
+        job.status = 'failed';
+        job.error = `Pixar long-form renderer exited with code ${code}`;
+      }
+    });
+  });
+
+  res.status(202).json({ job });
+});
+
 // Step 07: Final Exported MP4 Inspection (Gemini 3 Flash Video+Audio Multimodal QC + FFprobe Audit)
 app.post('/api/pipeline/qc-video', async (req, res) => {
   try {
