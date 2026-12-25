@@ -286,10 +286,13 @@ export async function generateConnectedPipeline(params: {
     try {
       const promptText = `You are a film director creating a 4-shot AI video script (${isAr ? 'Arabic Egyptian/MSA cinematic' : 'English'}) about "${cleanTopic}". Return ONLY valid JSON with keys: hook3Sec (string), shots (array of 4 objects with spokenLine, visualScene, i2vMotionPrompt). Keep every shot 2-4 seconds, spoken for the ear, subtle distortion-free I2V motion.`;
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: promptText }] }],
             generationConfig: { responseMimeType: 'application/json' },
@@ -434,10 +437,13 @@ export async function inspectFinalVideoMp4(params: {
       const qcSchemaPrompt = `${aiStudioPrompt}\nReturn ONLY valid JSON: {"overallScore": 0-100, "scores": {"hook3Sec": 0-100, "visualConsistency": 0-100, "motionStability": 0-100, "audioAndPacing": 0-100}, "summary": "...", "timestampedNotes": [{"timecode":"00:01","category":"Hook|Visual|Motion|Audio","finding":"...","fix":"..."}]}`;
 
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
           body: JSON.stringify({
             contents: [
               {
@@ -471,7 +477,7 @@ export async function inspectFinalVideoMp4(params: {
           };
           return {
             engine: 'gemini-multimodal',
-            modelUsed: 'gemini-2.5-flash (video + audio native inspection)',
+            modelUsed: 'gemini-3-flash-preview (video + audio native inspection)',
             videoUrl: params.videoUrl,
             overallScore: parsed.overallScore ?? 85,
             scores: parsed.scores ?? {

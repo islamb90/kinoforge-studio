@@ -200,9 +200,9 @@ export async function testProviderConnection(
         headers: { Authorization: `Bearer ${key}` },
       });
     } else if (id === 'google-veo') {
-      res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
-      );
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+        headers: { 'x-goog-api-key': key },
+      });
     } else if (id === 'openai-sora') {
       res = await fetch('https://api.openai.com/v1/models', {
         headers: { Authorization: `Bearer ${key}` },
@@ -386,10 +386,13 @@ export async function dispatchExternalVideoProvider(params: {
   try {
     if (params.provider === 'google-veo') {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning?key=${encodeURIComponent(apiKey)}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: JSON.stringify({
             instances: [{ prompt: params.prompt }],
             parameters: {
@@ -525,9 +528,9 @@ async function pollVeoOperation(
   for (let attempt = 0; attempt < 24; attempt++) {
     await new Promise((r) => setTimeout(r, 5000));
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(apiKey)}`,
-      );
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/${opName}`, {
+        headers: { 'x-goog-api-key': apiKey },
+      });
       if (!res.ok) return;
       const data = (await res.json()) as {
         done?: boolean;
@@ -536,7 +539,9 @@ async function pollVeoOperation(
       if (data.done) {
         const uri = data.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri;
         if (uri) {
-          const dl = await fetch(`${uri}${uri.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}`);
+          const dl = await fetch(uri, {
+            headers: { 'x-goog-api-key': apiKey },
+          });
           if (dl.ok) {
             const filename = `veo-${Date.now()}.mp4`;
             fs.writeFileSync(path.join(rendersDir, filename), Buffer.from(await dl.arrayBuffer()));
