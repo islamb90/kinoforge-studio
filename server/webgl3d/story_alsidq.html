@@ -1,0 +1,1435 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>قصة حمزة وأنس — الصدق بينجّي (3D Animated Short)</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      #stage, #hud {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "three/addons/": "/node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage" width="1280" height="720"></canvas>
+    <canvas id="hud" width="1280" height="720"></canvas>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+      import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+      import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+      const W = 1280;
+      const H = 720;
+      const canvas = document.getElementById('stage');
+      const hudCanvas = document.getElementById('hud');
+      const hud = hudCanvas.getContext('2d');
+
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setSize(W, H, false);
+      renderer.setPixelRatio(1);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.04;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      // ================================================================
+      // PROCEDURAL PIXAR-WARM TEXTURES (Zero external dependencies)
+      // ================================================================
+      function makeBokehTexture(inner = 'rgba(255,244,210,1)', mid = 'rgba(255,196,95,0.4)') {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, inner);
+        g.addColorStop(0.35, mid);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function makeWoodTexture(base = '#6f4526', grain = '#4a2b14') {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = base;
+        ctx.fillRect(0, 0, 512, 512);
+        for (let y = 0; y < 512; y += 3) {
+          const w = Math.sin(y * 0.08) * 10;
+          ctx.fillStyle = grain;
+          ctx.globalAlpha = 0.08 + 0.08 * Math.sin(y * 0.19);
+          ctx.fillRect(0, y + w * 0.05, 512, 2);
+        }
+        ctx.globalAlpha = 1;
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function makeRugTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#7d3427';
+        ctx.fillRect(0, 0, 512, 512);
+        // Ornate borders
+        ctx.strokeStyle = '#d4a14f';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(20, 20, 472, 472);
+        ctx.strokeStyle = '#1f3b5c';
+        ctx.lineWidth = 22;
+        ctx.strokeRect(46, 46, 420, 420);
+        ctx.strokeStyle = '#e0b86c';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(66, 66, 380, 380);
+        // Geometric Persian medallions
+        for (let gx = 128; gx <= 384; gx += 128) {
+          for (let gy = 128; gy <= 384; gy += 128) {
+            ctx.fillStyle = '#1d3654';
+            ctx.beginPath();
+            ctx.moveTo(gx, gy - 44);
+            ctx.lineTo(gx + 44, gy);
+            ctx.lineTo(gx, gy + 44);
+            ctx.lineTo(gx - 44, gy);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#d8a653';
+            ctx.beginPath();
+            ctx.moveTo(gx, gy - 22);
+            ctx.lineTo(gx + 22, gy);
+            ctx.lineTo(gx, gy + 22);
+            ctx.lineTo(gx - 22, gy);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        // Subtle woven carpet grain
+        for (let i = 0; i < 9000; i++) {
+          const x = ((Math.sin(i * 12.9) * 43758.5) % 1 + 1) % 1 * 512;
+          const y = ((Math.sin(i * 78.2) * 43758.5) % 1 + 1) % 1 * 512;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,235,195,0.08)' : 'rgba(20,10,5,0.1)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      function makeVaseTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 0, 512);
+        g.addColorStop(0, '#10244e');
+        g.addColorStop(0.5, '#1b3a73');
+        g.addColorStop(1, '#0d1d3d');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 512, 512);
+        // Golden arabesque ornamental bands matching photo-1.jpg's blue & gold ceramic vase
+        ctx.strokeStyle = '#e8bd60';
+        ctx.fillStyle = '#e8bd60';
+        for (const yBand of [64, 240, 420]) {
+          ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(0, yBand); ctx.lineTo(512, yBand); ctx.stroke();
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(0, yBand + 14); ctx.lineTo(512, yBand + 14); ctx.stroke();
+        }
+        for (let x = 24; x < 512; x += 48) {
+          for (const y of [150, 330]) {
+            ctx.beginPath();
+            ctx.arc(x, y, 16, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x, y - 24);
+            ctx.lineTo(x + 12, y);
+            ctx.lineTo(x, y + 24);
+            ctx.lineTo(x - 12, y);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      function makePillowTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#9c4028';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#dfa950';
+        for (let y = 24; y < 256; y += 56) {
+          for (let x = 24; x < 256; x += 56) {
+            ctx.beginPath();
+            ctx.moveTo(x, y - 18); ctx.lineTo(x + 18, y);
+            ctx.lineTo(x, y + 18); ctx.lineTo(x - 18, y);
+            ctx.closePath(); ctx.fill();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      function makeSoccerTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#f2f0ea';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#1b1d22';
+        for (let y = 16; y < 256; y += 64) {
+          for (let x = ((y / 64) % 2) * 32; x < 256; x += 64) {
+            ctx.beginPath();
+            ctx.arc(x + 16, y + 16, 17, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      function makeWallTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 512, 512);
+        g.addColorStop(0, '#c89b6e');
+        g.addColorStop(0.5, '#ba8a5c');
+        g.addColorStop(1, '#9c6e44');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 4000; i++) {
+          const x = ((Math.sin(i * 41.3) * 43758.5) % 1 + 1) % 1 * 512;
+          const y = ((Math.sin(i * 19.7) * 43758.5) % 1 + 1) % 1 * 512;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,240,210,0.04)' : 'rgba(60,30,10,0.05)';
+          ctx.fillRect(x, y, 4, 4);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      const bokehWarm = makeBokehTexture('rgba(255,246,214,1)', 'rgba(255,190,88,0.45)');
+      const woodTex = makeWoodTexture('#734625', '#4c2b13');
+      const floorWoodTex = makeWoodTexture('#693f21', '#452611');
+      floorWoodTex.repeat.set(5, 5);
+      const rugTex = makeRugTexture();
+      const vaseTex = makeVaseTexture();
+      const pillowTex = makePillowTexture();
+      const soccerTex = makeSoccerTexture();
+      const wallTex = makeWallTexture();
+
+      // ================================================================
+      // BUILD SHARED WARM GOLDEN-HOUR CAIRO LIVING ROOM SCENE
+      // ================================================================
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#3b2413');
+      scene.fog = new THREE.FogExp2('#6a4222', 0.018);
+
+      const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 120);
+
+      // Golden-hour sunlit lighting setup (Pixar warm key + soft blue sky fill + cozy lamp)
+      const hemi = new THREE.HemisphereLight('#ffd8a3', '#422512', 0.95);
+      scene.add(hemi);
+
+      const sunLight = new THREE.DirectionalLight('#ffbe6b', 2.8);
+      sunLight.position.set(-4.5, 6.2, -7.5);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.camera.near = 1;
+      sunLight.shadow.camera.far = 26;
+      sunLight.shadow.camera.left = -8;
+      sunLight.shadow.camera.right = 8;
+      sunLight.shadow.camera.top = 8;
+      sunLight.shadow.camera.bottom = -8;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      // Soft warm bounce light from the front-right so faces always look Pixar-luminous
+      const faceFill = new THREE.DirectionalLight('#ffe4c2', 1.15);
+      faceFill.position.set(4.5, 4.2, 6.5);
+      scene.add(faceFill);
+
+      // Warm glowing cozy table lamp on the left bookshelf
+      const lampLight = new THREE.PointLight('#ffaa46', 5.2, 12, 1.5);
+      lampLight.position.set(-4.3, 2.35, -3.4);
+      scene.add(lampLight);
+
+      // Parquet Floor + Warm Patterned Persian Rug
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(18, 16),
+        new THREE.MeshStandardMaterial({ map: floorWoodTex, roughness: 0.45, metalness: 0.08 }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const rug = new THREE.Mesh(
+        new THREE.BoxGeometry(7.2, 0.04, 5.4),
+        new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.92 }),
+      );
+      rug.position.set(0.2, 0.02, 0.6);
+      rug.receiveShadow = true;
+      scene.add(rug);
+
+      // Sunlit Plaster Walls (with tall open window cut-out at back-left just like photo-1.jpg!)
+      const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85 });
+      const backLeftWall = new THREE.Mesh(new THREE.BoxGeometry(4.4, 7.5, 0.3), wallMat);
+      backLeftWall.position.set(-5.0, 3.75, -4.5);
+      backLeftWall.receiveShadow = true;
+      scene.add(backLeftWall);
+
+      const backRightWall = new THREE.Mesh(new THREE.BoxGeometry(8.2, 7.5, 0.3), wallMat);
+      backRightWall.position.set(3.5, 3.75, -4.5);
+      backRightWall.receiveShadow = true;
+      scene.add(backRightWall);
+
+      const backTopWall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.8, 0.3), wallMat);
+      backTopWall.position.set(-1.3, 6.6, -4.5);
+      scene.add(backTopWall);
+
+      const backBottomWall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.8, 0.3), wallMat);
+      backBottomWall.position.set(-1.3, 0.9, -4.5);
+      scene.add(backBottomWall);
+
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.5, 16), wallMat);
+      rightWall.position.set(6.4, 3.75, 1.0);
+      rightWall.receiveShadow = true;
+      scene.add(rightWall);
+
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.5, 16), wallMat);
+      leftWall.position.set(-6.6, 3.75, 1.0);
+      scene.add(leftWall);
+
+      // Soft feathered diagonal warm sunlight patches cast on the right wall
+      const sunPatchCanvas = document.createElement('canvas');
+      sunPatchCanvas.width = 256; sunPatchCanvas.height = 256;
+      const spCtx = sunPatchCanvas.getContext('2d');
+      const spGrad = spCtx.createRadialGradient(128, 128, 20, 128, 128, 122);
+      spGrad.addColorStop(0, 'rgba(255, 220, 145, 0.85)');
+      spGrad.addColorStop(0.65, 'rgba(255, 198, 110, 0.4)');
+      spGrad.addColorStop(1, 'rgba(255, 190, 95, 0)');
+      spCtx.fillStyle = spGrad;
+      spCtx.fillRect(0, 0, 256, 256);
+      const patchMat = new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(sunPatchCanvas),
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      for (let i = 0; i < 3; i++) {
+        const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.2), patchMat);
+        patch.position.set(2.2 + i * 1.45, 3.6 - i * 0.55, -4.32);
+        patch.rotation.z = 0.28;
+        scene.add(patch);
+      }
+
+      // Wooden Window Frame + Curtains + Outside Golden Cairo Minaret & Palm Trees!
+      const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.55 });
+      const winFrameTop = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 0.36), woodMat);
+      winFrameTop.position.set(-1.3, 5.7, -4.45);
+      scene.add(winFrameTop);
+      const winFrameBot = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 0.42), woodMat);
+      winFrameBot.position.set(-1.3, 1.8, -4.42);
+      scene.add(winFrameBot);
+      for (const wx of [-2.75, -1.3, 0.15]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.9, 0.34), woodMat);
+        bar.position.set(wx, 3.75, -4.45);
+        scene.add(bar);
+      }
+      // Flowing cream curtains flanking window
+      const curtainMat = new THREE.MeshStandardMaterial({ color: '#d8b78b', roughness: 0.9 });
+      for (const cx of [-2.9, 0.3]) {
+        const curtain = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 4.4, 12), curtainMat);
+        curtain.position.set(cx, 3.7, -4.2);
+        scene.add(curtain);
+      }
+
+      // Outside Golden Cairo Backdrop (Warm Sunset Sky + Traditional Minaret + Palm Trees!)
+      const skyBackdrop = new THREE.Mesh(
+        new THREE.PlaneGeometry(18, 12),
+        new THREE.ShaderMaterial({
+          vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+          fragmentShader: `
+            varying vec2 vUv;
+            void main() {
+              vec3 low = vec3(1.0, 0.82, 0.52);
+              vec3 mid = vec3(0.95, 0.72, 0.44);
+              vec3 top = vec3(0.54, 0.68, 0.86);
+              vec3 col = mix(low, mid, smoothstep(0.0, 0.45, vUv.y));
+              col = mix(col, top, smoothstep(0.42, 1.0, vUv.y));
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `,
+        }),
+      );
+      skyBackdrop.position.set(-1.2, 4.2, -13.5);
+      scene.add(skyBackdrop);
+
+      // Cairo Citadel Minaret & Dome silhouette visible right through the sunlit window
+      const cairoMat = new THREE.MeshStandardMaterial({ color: '#d6a46c', roughness: 0.88 });
+      const minaret = new THREE.Group();
+      const mTower = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 4.2, 12), cairoMat);
+      mTower.position.y = 2.1;
+      minaret.add(mTower);
+      const mBalcony = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.42, 0.25, 12), cairoMat);
+      mBalcony.position.y = 3.2;
+      minaret.add(mBalcony);
+      const mSpire = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.25, 12), cairoMat);
+      mSpire.position.y = 4.75;
+      minaret.add(mSpire);
+      const mDome = new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 12), cairoMat);
+      mDome.position.set(1.0, 1.4, -0.4);
+      minaret.add(mDome);
+      minaret.position.set(-1.0, 1.0, -10.5);
+      scene.add(minaret);
+
+      // Palm tree outside window
+      const palmGroup = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 3.2, 8), new THREE.MeshStandardMaterial({ color: '#8f6942' }));
+      trunk.position.y = 1.6;
+      trunk.rotation.z = 0.12;
+      palmGroup.add(trunk);
+      const frondMat = new THREE.MeshStandardMaterial({ color: '#6b8546', roughness: 0.8 });
+      for (let i = 0; i < 6; i++) {
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.5, 5), frondMat);
+        frond.position.set(-0.2, 3.15, 0);
+        frond.rotation.z = 1.05;
+        frond.rotation.y = (i / 6) * Math.PI * 2;
+        palmGroup.add(frond);
+      }
+      palmGroup.position.set(-2.6, 0.8, -9.8);
+      scene.add(palmGroup);
+
+      // Volumetric Golden Window God-Rays streaming into the living room
+      const godRayGeo = new THREE.ConeGeometry(2.6, 10.5, 20, 1, true);
+      godRayGeo.translate(0, -5.25, 0);
+      const godRay = new THREE.Mesh(
+        godRayGeo,
+        new THREE.MeshBasicMaterial({
+          color: '#ffd285',
+          transparent: true,
+          opacity: 0.08,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      godRay.position.set(-1.3, 5.2, -4.3);
+      godRay.rotation.x = 0.65;
+      godRay.rotation.z = -0.35;
+      scene.add(godRay);
+
+      // Cozy Living Room Furniture (matching photo-1.jpg layout!)
+      // 1. Cream Fabric Sofa + Embroidered Cushions
+      const sofa = new THREE.Group();
+      const sofaMat = new THREE.MeshStandardMaterial({ color: '#d8c5a8', roughness: 0.92 });
+      const sBase = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.72, 1.45), sofaMat);
+      sBase.position.y = 0.45; sBase.castShadow = true; sBase.receiveShadow = true;
+      sofa.add(sBase);
+      const sBack = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.15, 0.34), sofaMat);
+      sBack.position.set(0, 1.05, -0.56); sBack.castShadow = true;
+      sofa.add(sBack);
+      for (const sx of [-1.75, 1.75]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 1.45), sofaMat);
+        arm.position.set(sx, 0.68, 0); arm.castShadow = true;
+        sofa.add(arm);
+      }
+      const pillowMat = new THREE.MeshStandardMaterial({ map: pillowTex, roughness: 0.88 });
+      const pil1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.24), pillowMat);
+      pil1.position.set(-1.1, 1.02, -0.25); pil1.rotation.z = 0.14;
+      sofa.add(pil1);
+      const pil2 = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.58, 0.24), pillowMat);
+      pil2.position.set(1.15, 1.0, -0.25); pil2.rotation.z = -0.16;
+      sofa.add(pil2);
+      sofa.position.set(-1.7, 0, -2.5);
+      scene.add(sofa);
+
+      // 2. Wooden Side Table + Lush Potted Plant (center-right behind sofa)
+      const sideTable = new THREE.Group();
+      const stTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 1.15), woodMat);
+      stTop.position.y = 0.98; stTop.castShadow = true; stTop.receiveShadow = true;
+      sideTable.add(stTop);
+      for (const [lx, lz] of [[-0.46, -0.46], [0.46, -0.46], [-0.46, 0.46], [0.46, 0.46]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.98, 0.09), woodMat);
+        leg.position.set(lx, 0.49, lz); leg.castShadow = true;
+        sideTable.add(leg);
+      }
+      // Ceramic pot + green leafy plant
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.18, 0.34, 14),
+        new THREE.MeshStandardMaterial({ color: '#9c5a38', roughness: 0.7 }),
+      );
+      pot.position.set(0.22, 1.2, -0.12);
+      sideTable.add(pot);
+      const leafMat = new THREE.MeshStandardMaterial({ color: '#456b2e', roughness: 0.65 });
+      for (let i = 0; i < 8; i++) {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), leafMat);
+        const a = (i / 8) * Math.PI * 2;
+        leaf.scale.set(1.6, 0.45, 0.75);
+        leaf.position.set(0.22 + Math.cos(a) * 0.24, 1.48 + (i % 2) * 0.15, -0.12 + Math.sin(a) * 0.24);
+        leaf.rotation.y = -a;
+        leaf.rotation.z = 0.35;
+        sideTable.add(leaf);
+      }
+      sideTable.position.set(1.35, 0, -2.35);
+      scene.add(sideTable);
+
+      // 3. Foreground Left Wooden Coffee Table (where the Blue-and-Gold Ceramic Vase sits before shattering!)
+      const coffeeTable = new THREE.Group();
+      const ctTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.1), woodMat);
+      ctTop.position.y = 0.88; ctTop.castShadow = true; ctTop.receiveShadow = true;
+      coffeeTable.add(ctTop);
+      for (const [lx, lz] of [[-0.64, -0.44], [0.64, -0.44], [-0.64, 0.44], [0.64, 0.44]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 0.12), woodMat);
+        leg.position.set(lx, 0.44, lz); leg.castShadow = true;
+        coffeeTable.add(leg);
+      }
+      coffeeTable.position.set(-2.25, 0, 1.35);
+      scene.add(coffeeTable);
+
+      // 4. Cozy Left Bookshelf + Warm Glowing Lamp + Framed Art
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.8, 0.65), woodMat);
+      shelf.position.set(-4.6, 1.9, -3.7);
+      scene.add(shelf);
+      const lampShade = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.36, 0.45, 16),
+        new THREE.MeshBasicMaterial({ color: '#ffd282' }),
+      );
+      lampShade.position.set(-4.35, 2.35, -3.3);
+      scene.add(lampShade);
+
+      const frameOuter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.45, 0.08), woodMat);
+      frameOuter.position.set(-3.6, 4.15, -4.32);
+      scene.add(frameOuter);
+      const frameArt = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.92, 1.22),
+        new THREE.MeshStandardMaterial({ color: '#d8ba8c', roughness: 0.8 }),
+      );
+      frameArt.position.set(-3.6, 4.15, -4.27);
+      scene.add(frameArt);
+
+      // ================================================================
+      // BLUE-AND-GOLD CERAMIC VASE + 30-PIECE 3D RIGID-BODY SHATTER SYSTEM
+      // ================================================================
+      const vaseMat = new THREE.MeshPhysicalMaterial({
+        map: vaseTex,
+        roughness: 0.15,
+        metalness: 0.18,
+        clearcoat: 0.95,
+        clearcoatRoughness: 0.1,
+        side: THREE.DoubleSide,
+      });
+
+      // Smooth classical amphora silhouette via LatheGeometry
+      const lathePts = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.16, 0.0),
+        new THREE.Vector2(0.24, 0.18),
+        new THREE.Vector2(0.32, 0.44),
+        new THREE.Vector2(0.26, 0.66),
+        new THREE.Vector2(0.14, 0.8),
+        new THREE.Vector2(0.19, 0.94),
+        new THREE.Vector2(0.16, 0.96),
+      ];
+      const intactVase = new THREE.Mesh(new THREE.LatheGeometry(lathePts, 28), vaseMat);
+      intactVase.castShadow = true;
+      intactVase.position.set(-1.68, 0.94, 1.35);
+      scene.add(intactVase);
+
+      // 30 curved/faceted blue-and-gold ceramic shards with deterministic rigid-body physics!
+      const shardsGroup = new THREE.Group();
+      const shards = [];
+      // Main broken vase half-shell (iconic hero piece on the rug just like photo-1.jpg!)
+      const heroShell = new THREE.Mesh(
+        new THREE.LatheGeometry(lathePts.slice(1, 6), 14, 0, Math.PI * 1.15),
+        vaseMat,
+      );
+      heroShell.castShadow = true;
+      shardsGroup.add(heroShell);
+
+      const shardGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.14, 5, 1, true, 0, 1.15);
+      for (let i = 0; i < 24; i++) {
+        const m = new THREE.Mesh(shardGeo, vaseMat);
+        const s = 0.5 + ((i * 37) % 10) * 0.07;
+        m.scale.set(s, s * 0.85, s);
+        m.castShadow = true;
+        // Shards scatter cleanly in front-center rug (x: -0.25 .. +0.95) keeping Hamza's kneeling spot clear!
+        const ang = (i / 24) * Math.PI * 2 + (i % 3) * 0.3;
+        const speed = 0.75 + ((i * 23) % 10) * 0.18;
+        m.userData = {
+          vx: 2.75 + Math.cos(ang) * speed * 0.75,
+          vy: 1.35 + ((i * 17) % 10) * 0.26,
+          vz: 0.45 + Math.sin(ang) * speed * 0.6,
+          rx: ((i * 11) % 7) - 3.5,
+          ry: ((i * 19) % 7) - 3.5,
+          rz: ((i * 29) % 7) - 3.5,
+          restY: 0.055 + (i % 3) * 0.014,
+        };
+        shardsGroup.add(m);
+        shards.push(m);
+      }
+      scene.add(shardsGroup);
+
+      // 3D Soccer Ball
+      const soccerBall = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 24, 24),
+        new THREE.MeshStandardMaterial({ map: soccerTex, roughness: 0.42 }),
+      );
+      soccerBall.castShadow = true;
+      scene.add(soccerBall);
+
+      // ================================================================
+      // EXPRESSIVE 3D PIXAR-STYLE CHARACTER BUILDER (Hamza, Anas, Dad)
+      // ================================================================
+      function createCharacter(opts) {
+        const root = new THREE.Group();
+        const scale = opts.scale || 1.0;
+
+        const skinMat = new THREE.MeshStandardMaterial({
+          color: opts.skinColor || '#f2bfa0',
+          roughness: 0.52,
+          metalness: 0.02,
+        });
+        const cheekMat = new THREE.MeshBasicMaterial({ color: '#e68272', transparent: true, opacity: 0.35 });
+        const hairMat = new THREE.MeshStandardMaterial({ color: opts.hairColor || '#422514', roughness: 0.72 });
+        const shirtMat = new THREE.MeshStandardMaterial({ color: opts.shirtColor, roughness: 0.78 });
+        const pantsMat = new THREE.MeshStandardMaterial({ color: opts.pantsColor, roughness: 0.82 });
+        const shoeMat = new THREE.MeshStandardMaterial({ color: opts.shoeColor || '#4d5259', roughness: 0.65 });
+        const soleMat = new THREE.MeshStandardMaterial({ color: '#ece9e2', roughness: 0.5 });
+
+        const bodyPivot = new THREE.Group();
+        root.add(bodyPivot);
+
+        // Smooth Rounded Pixar Capsule Torso + Soft Shirt Collar
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.245, 0.36, 10, 18), shirtMat);
+        torso.position.y = 0.96;
+        torso.castShadow = true;
+        bodyPivot.add(torso);
+
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.025, 10, 20), shirtMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.y = 1.26;
+        bodyPivot.add(collar);
+
+        // Pelvis / Shorts waist (cleanly tucked slightly inside capsule shirt hem — zero z-fighting!)
+        const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.225, 0.24, 16), pantsMat);
+        pelvis.position.y = 0.6;
+        pelvis.castShadow = true;
+        bodyPivot.add(pelvis);
+
+        // Articulated Legs (Hip + Knee)
+        function makeLeg(side) {
+          const hip = new THREE.Group();
+          hip.position.set(side * 0.13, 0.54, 0);
+          const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.085, 0.3, 12), pantsMat);
+          thigh.position.y = -0.14; thigh.castShadow = true;
+          hip.add(thigh);
+
+          const knee = new THREE.Group();
+          knee.position.set(0, -0.28, 0);
+          const shin = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.072, 0.062, 0.28, 12),
+            opts.longPants ? pantsMat : skinMat,
+          );
+          shin.position.y = -0.13; shin.castShadow = true;
+          knee.add(shin);
+
+          const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), shoeMat);
+          shoe.position.set(0, -0.27, 0.04); shoe.castShadow = true;
+          knee.add(shoe);
+          const sole = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.03, 0.25), soleMat);
+          sole.position.set(0, -0.32, 0.04);
+          knee.add(sole);
+
+          hip.add(knee);
+          bodyPivot.add(hip);
+          return { hip, knee };
+        }
+        const leftLeg = makeLeg(-1);
+        const rightLeg = makeLeg(1);
+
+        // Articulated Arms (Rounded Shoulder + Sleeve + Forearm)
+        function makeArm(side) {
+          const shoulder = new THREE.Group();
+          shoulder.position.set(side * 0.28, 1.18, 0);
+          const shBall = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 12), shirtMat);
+          shoulder.add(shBall);
+          const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.082, 0.19, 12), shirtMat);
+          sleeve.position.y = -0.1; sleeve.castShadow = true;
+          shoulder.add(sleeve);
+
+          const elbow = new THREE.Group();
+          elbow.position.set(0, -0.2, 0);
+          const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 12), skinMat);
+          forearm.position.y = -0.13; forearm.castShadow = true;
+          elbow.add(forearm);
+          const hand = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 12), skinMat);
+          hand.position.y = -0.28; hand.castShadow = true;
+          elbow.add(hand);
+
+          shoulder.add(elbow);
+          bodyPivot.add(shoulder);
+          return { shoulder, elbow };
+        }
+        const leftArm = makeArm(-1);
+        const rightArm = makeArm(1);
+
+        // Neck + Pixar Oversized Expressive Head
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.095, 0.16, 12), skinMat);
+        neck.position.y = 1.32;
+        bodyPivot.add(neck);
+
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 1.6, 0.02);
+        bodyPivot.add(headGroup);
+
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 24), skinMat);
+        head.scale.set(0.96, 1.03, 0.94);
+        head.castShadow = true;
+        headGroup.add(head);
+
+        // Cute rounded ears & rosy Pixar cheeks & small button nose
+        for (const sx of [-1, 1]) {
+          const ear = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 12), skinMat);
+          ear.position.set(sx * 0.3, -0.02, -0.02);
+          ear.scale.set(0.55, 1.0, 0.75);
+          headGroup.add(ear);
+
+          const blush = new THREE.Mesh(new THREE.CircleGeometry(0.052, 12), cheekMat);
+          blush.position.set(sx * 0.155, -0.075, 0.272);
+          blush.rotation.y = sx * 0.35;
+          headGroup.add(blush);
+        }
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 12), skinMat);
+        nose.position.set(0, -0.04, 0.305);
+        nose.scale.set(1.0, 0.85, 1.15);
+        headGroup.add(nose);
+
+        // Big Glossy Pixar Eyes + Catchlights + Animated Eyelids + Eyebrows!
+        const whiteMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.1 });
+        const irisMat = new THREE.MeshStandardMaterial({ color: '#452813', roughness: 0.08 });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: '#0d0907' });
+        const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+
+        const eyelids = [];
+        const brows = [];
+        for (const sx of [-1, 1]) {
+          const eyeGrp = new THREE.Group();
+          eyeGrp.position.set(sx * 0.112, 0.015, 0.25);
+          const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 16), whiteMat);
+          eyeGrp.add(sclera);
+          const iris = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 14), irisMat);
+          iris.position.set(0, -0.004, 0.036);
+          eyeGrp.add(iris);
+          const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 12), pupilMat);
+          pupil.position.set(0, -0.004, 0.058);
+          eyeGrp.add(pupil);
+          const glint = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), glintMat);
+          glint.position.set(0.018, 0.02, 0.07);
+          eyeGrp.add(glint);
+
+          // Upper blink eyelid cap
+          const lid = new THREE.Mesh(
+            new THREE.SphereGeometry(0.072, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            skinMat,
+          );
+          lid.rotation.x = -1.1;
+          eyeGrp.add(lid);
+          eyelids.push(lid);
+          headGroup.add(eyeGrp);
+
+          // Expressive eyebrow bar clearly visible on clean forehead!
+          const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.085, 6, 10), hairMat);
+          brow.rotation.z = Math.PI / 2;
+          brow.position.set(sx * 0.112, 0.115, 0.285);
+          brow.userData.side = sx;
+          headGroup.add(brow);
+          brows.push(brow);
+        }
+
+        // Expressive Mouth (3 presets: warm smile, sad frown, shocked-O)
+        const mouthMat = new THREE.MeshStandardMaterial({ color: '#a84e48', roughness: 0.35 });
+        const smileMouth = new THREE.Mesh(
+          new THREE.TorusGeometry(0.054, 0.013, 10, 20, Math.PI),
+          mouthMat,
+        );
+        smileMouth.position.set(0, -0.12, 0.278);
+        smileMouth.rotation.z = Math.PI;
+        headGroup.add(smileMouth);
+
+        const sadMouth = new THREE.Mesh(
+          new THREE.TorusGeometry(0.046, 0.012, 10, 20, Math.PI),
+          mouthMat,
+        );
+        sadMouth.position.set(0, -0.155, 0.28);
+        sadMouth.visible = false;
+        headGroup.add(sadMouth);
+
+        const shockMouth = new THREE.Mesh(
+          new THREE.SphereGeometry(0.042, 14, 14),
+          new THREE.MeshBasicMaterial({ color: '#451518' }),
+        );
+        shockMouth.scale.set(0.88, 1.25, 0.38);
+        shockMouth.position.set(0, -0.135, 0.28);
+        shockMouth.visible = false;
+        headGroup.add(shockMouth);
+
+        // Sculpted Soft Fluffy Pixar Hair tilted BACK off the forehead (100% uncovered face & eyes!)
+        const hairBack = new THREE.Mesh(
+          new THREE.SphereGeometry(0.328, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.56),
+          hairMat,
+        );
+        hairBack.position.set(0, 0.055, -0.055);
+        hairBack.rotation.x = -0.62; // Leaves forehead, brows, and eyes completely clean!
+        hairBack.castShadow = true;
+        headGroup.add(hairBack);
+
+        // Soft volumetric rounded hair locks framing top & bangs cleanly ABOVE eyebrows
+        const lockConfigs = opts.messyHair
+          ? [
+              [-0.18, 0.24, 0.14, 0.13, 0.11, 0.12],
+              [-0.06, 0.27, 0.17, 0.14, 0.12, 0.13],
+              [0.08, 0.27, 0.16, 0.14, 0.12, 0.12],
+              [0.2, 0.23, 0.12, 0.12, 0.11, 0.11],
+              [-0.24, 0.16, 0.02, 0.12, 0.14, 0.13],
+              [0.24, 0.16, 0.02, 0.12, 0.14, 0.13],
+              [-0.12, 0.33, 0.0, 0.15, 0.14, 0.16],
+              [0.12, 0.33, 0.0, 0.15, 0.14, 0.16],
+              [0.0, 0.35, -0.08, 0.17, 0.14, 0.17],
+              [-0.2, 0.28, -0.12, 0.14, 0.14, 0.15],
+              [0.2, 0.28, -0.12, 0.14, 0.14, 0.15],
+            ]
+          : [
+              [-0.14, 0.25, 0.13, 0.14, 0.1, 0.12],
+              [0.0, 0.28, 0.14, 0.15, 0.11, 0.13],
+              [0.14, 0.25, 0.13, 0.14, 0.1, 0.12],
+              [-0.23, 0.16, 0.0, 0.11, 0.13, 0.13],
+              [0.23, 0.16, 0.0, 0.11, 0.13, 0.13],
+              [0.0, 0.32, -0.04, 0.22, 0.12, 0.2],
+            ];
+        for (const [lx, ly, lz, sx, sy, sz] of lockConfigs) {
+          const lock = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 12), hairMat);
+          lock.scale.set(sx, sy, sz);
+          lock.position.set(lx, ly, lz);
+          lock.castShadow = true;
+          headGroup.add(lock);
+        }
+
+        // Signature Round Glasses for Anas!
+        if (opts.glasses) {
+          const glassFrameMat = new THREE.MeshStandardMaterial({ color: '#2b1e16', roughness: 0.35, metalness: 0.4 });
+          for (const sx of [-1, 1]) {
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.011, 10, 28), glassFrameMat);
+            rim.position.set(sx * 0.112, 0.015, 0.305);
+            headGroup.add(rim);
+          }
+          const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.014, 0.014), glassFrameMat);
+          bridge.position.set(0, 0.025, 0.305);
+          headGroup.add(bridge);
+        }
+
+        // Friendly Neat Trim Beard along lower jaw & chin ONLY for Dad (clean face & warm smile!)
+        if (opts.beard) {
+          const jawBeard = new THREE.Mesh(
+            new THREE.TorusGeometry(0.195, 0.055, 10, 20, Math.PI),
+            hairMat,
+          );
+          jawBeard.position.set(0, -0.14, 0.14);
+          jawBeard.rotation.x = 0.55;
+          jawBeard.rotation.z = Math.PI;
+          headGroup.add(jawBeard);
+          const chin = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), hairMat);
+          chin.scale.set(1.25, 0.72, 0.75);
+          chin.position.set(0, -0.255, 0.17);
+          headGroup.add(chin);
+        }
+
+        root.scale.setScalar(scale);
+        scene.add(root);
+
+        function setExpression(mood, blinkAmt = 0) {
+          smileMouth.visible = mood === 'happy' || mood === 'calm';
+          sadMouth.visible = mood === 'sad';
+          shockMouth.visible = mood === 'shock';
+          smileMouth.scale.setScalar(mood === 'happy' ? 1.18 : 0.85);
+          for (const lid of eyelids) lid.rotation.x = -1.1 + blinkAmt * 1.1;
+          for (const b of brows) {
+            const s = b.userData.side;
+            if (mood === 'sad') {
+              b.position.y = 0.13;
+              b.rotation.z = Math.PI / 2 - s * 0.28; // Authentic Pixar worried inner-up brows!
+            } else if (mood === 'shock') {
+              b.position.y = 0.155;
+              b.rotation.z = Math.PI / 2 - s * 0.1;
+            } else if (mood === 'happy') {
+              b.position.y = 0.13;
+              b.rotation.z = Math.PI / 2 + s * 0.08;
+            } else {
+              b.position.y = 0.12;
+              b.rotation.z = Math.PI / 2;
+            }
+          }
+        }
+
+        return { root, bodyPivot, headGroup, leftArm, rightArm, leftLeg, rightLeg, setExpression };
+      }
+
+      // Instantiate our 3 Pixar Story Characters (exact palette from photo-1.jpg!)
+      const hamza = createCharacter({
+        scale: 0.96,
+        skinColor: '#f2bfa0',
+        hairColor: '#4c2814',
+        shirtColor: '#77a855', // Hamza's signature green shirt
+        pantsColor: '#3f5c7a', // Hamza's denim shorts
+        shoeColor: '#565a61',
+        messyHair: true,
+      });
+
+      const anas = createCharacter({
+        scale: 1.07,
+        skinColor: '#f0bda0',
+        hairColor: '#2d1c12',
+        shirtColor: '#7ca3cb', // Anas's sky-blue shirt
+        pantsColor: '#b59970', // Anas's khaki beige shorts
+        shoeColor: '#555860',
+        glasses: true,
+        messyHair: false,
+      });
+
+      const dad = createCharacter({
+        scale: 1.34,
+        skinColor: '#e4ad89',
+        hairColor: '#2a1b12',
+        shirtColor: '#4d6456', // Warm sage-olive polo shirt
+        pantsColor: '#2d3138',
+        shoeColor: '#3d2a1d',
+        longPants: true,
+        beard: true,
+        messyHair: false,
+      });
+
+      // Floating Golden Sunlit Dust Motes + Heartwarming Finale Sparkles
+      const dustCount = 340;
+      const dustPos = new Float32Array(dustCount * 3);
+      const dustSeeds = [];
+      for (let i = 0; i < dustCount; i++) {
+        const x = (Math.random() - 0.5) * 10;
+        const y = 0.4 + Math.random() * 5.2;
+        const z = -3.8 + Math.random() * 7.2;
+        dustPos[i * 3] = x; dustPos[i * 3 + 1] = y; dustPos[i * 3 + 2] = z;
+        dustSeeds.push({ x, y, z, spd: 0.25 + Math.random() * 0.45, ph: Math.random() * 6.28 });
+      }
+      const dustGeo = new THREE.BufferGeometry();
+      dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+      const dustPoints = new THREE.Points(
+        dustGeo,
+        new THREE.PointsMaterial({
+          size: 0.14,
+          map: bokehWarm,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      scene.add(dustPoints);
+
+      // Filmic UnrealBloomPass tuned warmly for sunlit Pixar atmosphere (zero whiteout!)
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.36, 0.5, 0.78);
+      composer.addPass(bloom);
+
+      // ================================================================
+      // 4-ACT STORY CHOREOGRAPHY (28.0 SECONDS · ZERO STATIC FRAMES!)
+      // ================================================================
+      const SHATTER_T = 3.55; // Exact frame where soccer ball hits the blue-and-gold vase!
+
+      function updateVasePhysics(t) {
+        if (t < SHATTER_T) {
+          intactVase.visible = true;
+          shardsGroup.visible = false;
+          intactVase.position.set(-1.68, 0.94, 1.35);
+          intactVase.rotation.set(0, 0, 0);
+        } else {
+          intactVase.visible = false;
+          shardsGroup.visible = true;
+          const dt = Math.min(2.6, t - SHATTER_T);
+
+          // Main broken vase shell tumbling onto the center rug (iconic photo-1.jpg position!)
+          const hT = Math.min(0.75, dt);
+          const hx = -1.68 + hT * 1.95;
+          const hy = Math.max(0.24, 1.1 + hT * 1.4 - 0.5 * 9.8 * hT * hT);
+          const hz = 1.35 + hT * 0.15;
+          heroShell.position.set(hx, hy, hz);
+          heroShell.rotation.set(Math.min(1.45, dt * 3.8), 0.4 + Math.min(1.2, dt * 2.2), Math.min(1.2, dt * 3.2));
+
+          for (const s of shards) {
+            const u = s.userData;
+            const flightT = Math.min(0.85, dt);
+            let y = 1.25 + u.vy * flightT - 0.5 * 9.8 * flightT * flightT;
+            let settled = false;
+            if (y <= u.restY) {
+              y = u.restY;
+              settled = true;
+            }
+            const tHoriz = settled ? Math.min(0.68, flightT) : flightT;
+            s.position.set(-1.68 + u.vx * tHoriz, y, 1.35 + u.vz * tHoriz);
+            const rotT = settled ? 0.68 : flightT;
+            s.rotation.set(u.rx * rotT, u.ry * rotT, u.rz * rotT);
+          }
+        }
+      }
+
+      function resetCharacterPose(ch) {
+        ch.bodyPivot.position.set(0, 0, 0);
+        ch.bodyPivot.rotation.set(0, 0, 0);
+        ch.headGroup.rotation.set(0, 0, 0);
+        ch.leftArm.shoulder.rotation.set(0, 0, 0.12);
+        ch.leftArm.elbow.rotation.set(0, 0, 0);
+        ch.rightArm.shoulder.rotation.set(0, 0, -0.12);
+        ch.rightArm.elbow.rotation.set(0, 0, 0);
+        ch.leftLeg.hip.rotation.set(0, 0, 0);
+        ch.leftLeg.knee.rotation.set(0, 0, 0);
+        ch.rightLeg.hip.rotation.set(0, 0, 0);
+        ch.rightLeg.knee.rotation.set(0, 0, 0);
+      }
+
+      function blinkWave(t, offset = 0) {
+        const p = (t + offset) % 3.6;
+        return p > 3.44 ? Math.sin(((p - 3.44) / 0.16) * Math.PI) : 0;
+      }
+
+      function updateStory(t) {
+        // Gentle golden dust motes floating in sunlit rays
+        const dArr = dustGeo.attributes.position.array;
+        for (let i = 0; i < dustCount; i++) {
+          const s = dustSeeds[i];
+          dArr[i * 3] = s.x + Math.sin(t * s.spd + s.ph) * 0.25;
+          dArr[i * 3 + 1] = 0.35 + ((s.y + t * (t >= 21 ? 0.32 : 0.12)) % 5.2);
+        }
+        dustGeo.attributes.position.needsUpdate = true;
+        godRay.material.opacity = 0.075 + Math.sin(t * 0.8) * 0.015;
+
+        updateVasePhysics(t);
+        resetCharacterPose(hamza);
+        resetCharacterPose(anas);
+        resetCharacterPose(dad);
+
+        // ============================================================
+        // ACT I (0.0s – 7.0s): HAMZA PLAYS SOCCER -> SHATTERS THE VASE!
+        // ============================================================
+        if (t < 7.0) {
+          dad.root.visible = false;
+          soccerBall.visible = true;
+
+          // Anas stands near center-back waving hands warningly
+          anas.root.position.set(0.35, 0, -0.95);
+          anas.root.rotation.y = 0.28;
+          if (t < SHATTER_T) {
+            anas.setExpression('calm', blinkWave(t, 0.7));
+            anas.rightArm.shoulder.rotation.set(-0.9, 0, -0.35 + Math.sin(t * 7) * 0.2);
+            anas.rightArm.elbow.rotation.x = -0.65;
+            anas.headGroup.rotation.y = -0.25 + Math.sin(t * 2.5) * 0.1;
+          } else {
+            // Anas gasps in shock when the vase shatters!
+            anas.setExpression('shock', blinkWave(t, 0.7));
+            anas.leftArm.shoulder.rotation.set(-1.35, 0, 0.35);
+            anas.leftArm.elbow.rotation.x = -1.25;
+            anas.rightArm.shoulder.rotation.set(-1.35, 0, -0.35);
+            anas.rightArm.elbow.rotation.x = -1.25;
+            anas.headGroup.rotation.set(0.2, -0.35, 0);
+          }
+
+          // Hamza playfully dribbles & kicks the soccer ball at t=2.75s!
+          if (t < 2.75) {
+            const p = t / 2.75;
+            hamza.root.position.set(1.35 - p * 1.15, 0, 1.85 - Math.sin(p * Math.PI) * 0.35);
+            hamza.root.rotation.y = -1.35;
+            hamza.bodyPivot.position.y = Math.abs(Math.sin(t * 7.5)) * 0.09;
+            hamza.leftLeg.hip.rotation.x = Math.sin(t * 7.5) * 0.45;
+            hamza.rightLeg.hip.rotation.x = -Math.sin(t * 7.5) * 0.45;
+            hamza.leftArm.shoulder.rotation.x = -Math.sin(t * 7.5) * 0.4;
+            hamza.rightArm.shoulder.rotation.x = Math.sin(t * 7.5) * 0.4;
+            hamza.setExpression('happy', blinkWave(t, 0.2));
+
+            // Soccer ball bouncing playfully right in front of Hamza's feet
+            soccerBall.position.set(
+              hamza.root.position.x - 0.58,
+              0.24 + Math.abs(Math.sin(t * 6.0)) * 0.55,
+              hamza.root.position.z - 0.1,
+            );
+            soccerBall.rotation.z = t * 5.5;
+          } else if (t < SHATTER_T) {
+            // Big kick arc flying straight into the blue-and-gold vase!
+            const k = (t - 2.75) / (SHATTER_T - 2.75);
+            hamza.root.position.set(0.2, 0, 1.85);
+            hamza.root.rotation.y = -1.42;
+            hamza.rightLeg.hip.rotation.x = -0.95 * Math.sin(Math.min(1, k * 2.2) * Math.PI);
+            hamza.leftArm.shoulder.rotation.z = 0.55;
+            hamza.rightArm.shoulder.rotation.z = -0.45;
+            hamza.setExpression(k > 0.55 ? 'shock' : 'happy', 0);
+
+            soccerBall.position.set(
+              -0.38 - k * 1.25,
+              0.28 + Math.sin(k * Math.PI) * 1.48 + k * 0.92,
+              1.75 - k * 0.4,
+            );
+            soccerBall.rotation.z = t * 14;
+            soccerBall.rotation.x = t * 8;
+          } else {
+            // Post-crash shock! Hamza puts hands near face, staring at the shattered vase!
+            const sT = t - SHATTER_T;
+            hamza.root.position.set(0.2, 0, 1.85);
+            hamza.root.rotation.y = -1.25;
+            hamza.setExpression('shock', blinkWave(t, 0.1));
+            hamza.leftArm.shoulder.rotation.set(-1.3, 0, 0.35);
+            hamza.leftArm.elbow.rotation.x = -1.2;
+            hamza.rightArm.shoulder.rotation.set(-1.3, 0, -0.35);
+            hamza.rightArm.elbow.rotation.x = -1.2;
+            hamza.headGroup.rotation.set(0.28, -0.2, 0);
+
+            // Soccer ball bounces away onto the floor & rolls to rest
+            const bT = Math.min(1.6, sT);
+            soccerBall.position.set(
+              -1.65 + bT * 0.55,
+              0.24 + Math.abs(Math.sin(bT * 5.2)) * Math.exp(-bT * 2.2) * 0.9,
+              1.35 + bT * 0.72,
+            );
+            soccerBall.rotation.x = bT * 6;
+          }
+
+          // Dynamic Pixar tracking camera following the kick & micro-shake on vase shatter!
+          const shake = t >= SHATTER_T && t < SHATTER_T + 0.45 ? Math.sin(t * 65) * 0.08 * (1 - (t - SHATTER_T) / 0.45) : 0;
+          camera.position.set(1.85 - t * 0.16 + shake, 2.05 - t * 0.06 + shake, 5.25 - t * 0.12);
+          camera.lookAt(-0.45, 1.15, 0.65);
+
+        // ============================================================
+        // ACT II (7.0s – 14.0s): ICONIC PHOTO-1.JPG GUILT & ANAS ADVICE
+        // ============================================================
+        } else if (t < 14.0) {
+          const lt = t - 7.0;
+          dad.root.visible = false;
+          soccerBall.visible = true;
+          soccerBall.position.set(-2.35, 0.24, 2.65);
+
+          // Hamza kneeling sadly right beside the shattered blue-and-gold vase (faithful to photo-1.jpg!)
+          hamza.root.position.set(-1.02, 0, 1.38);
+          hamza.root.rotation.y = 0.52;
+          hamza.bodyPivot.position.y = -0.44;
+          hamza.leftLeg.hip.rotation.x = -1.45;
+          hamza.leftLeg.knee.rotation.x = 2.45;
+          hamza.rightLeg.hip.rotation.x = -1.45;
+          hamza.rightLeg.knee.rotation.x = 2.45;
+          // Hands resting anxiously on knees
+          hamza.leftArm.shoulder.rotation.set(-0.35, 0, 0.15);
+          hamza.leftArm.elbow.rotation.x = -0.35;
+          hamza.rightArm.shoulder.rotation.set(-0.35, 0, -0.15);
+          hamza.rightArm.elbow.rotation.x = -0.35;
+          // Bowed worried head slowly glancing up toward Anas when Anas speaks (lt > 3.2)
+          const lookUp = lt > 3.4 ? Math.min(1, (lt - 3.4) / 1.4) : 0;
+          hamza.headGroup.rotation.set(0.36 - lookUp * 0.28, -0.12 + lookUp * 0.42, 0.06);
+          hamza.setExpression('sad', blinkWave(t, 0.5));
+
+          // Anas stands calmly with folded arms near sunlit window, then steps closer to comfort Hamza!
+          const stepP = lt > 2.4 ? Math.min(1, (lt - 2.4) / 2.2) : 0;
+          const easeStep = stepP * stepP * (3 - 2 * stepP);
+          anas.root.position.set(-0.08 - easeStep * 0.35, 0, -0.45 + easeStep * 1.15);
+          anas.root.rotation.y = -0.18 - easeStep * 0.25;
+          if (stepP < 0.7) {
+            // Classic folded arms pose from photo-1.jpg!
+            anas.leftArm.shoulder.rotation.set(-0.65, 0, -0.35);
+            anas.leftArm.elbow.rotation.set(-1.15, 0, -0.5);
+            anas.rightArm.shoulder.rotation.set(-0.65, 0, 0.35);
+            anas.rightArm.elbow.rotation.set(-1.15, 0, 0.5);
+            anas.setExpression('calm', blinkWave(t, 1.3));
+          } else {
+            // Gentle reassuring gesture reaching toward Hamza
+            const nod = Math.sin(lt * 3.5) * 0.08;
+            anas.headGroup.rotation.set(0.18 + nod, -0.22, 0);
+            anas.rightArm.shoulder.rotation.set(-0.78, 0, -0.18);
+            anas.rightArm.elbow.rotation.x = -0.35;
+            anas.setExpression('happy', blinkWave(t, 1.3));
+          }
+          // Walking leg swing while stepping forward
+          if (stepP > 0 && stepP < 1) {
+            anas.leftLeg.hip.rotation.x = Math.sin(lt * 7) * 0.32;
+            anas.rightLeg.hip.rotation.x = -Math.sin(lt * 7) * 0.32;
+          }
+
+          // Slow intimate Pixar dolly-in framing Hamza, broken blue vase, and Anas + Cairo window!
+          camera.position.set(0.28 - lt * 0.06, 1.32 - lt * 0.02, 4.15 - lt * 0.14);
+          camera.lookAt(-0.48, 0.88, 0.65);
+
+        // ============================================================
+        // ACT III (14.0s – 21.0s): COURAGEOUS CONFESSION & DAD'S HUG!
+        // ============================================================
+        } else if (t < 21.0) {
+          const lt = t - 14.0;
+          dad.root.visible = true;
+          soccerBall.visible = false;
+
+          // Dad enters from right (0-2.0s), listens warmly (2.0-4.2s), kneels & hugs Hamza (4.2-7.0s)!
+          const dadWalk = Math.min(1, lt / 2.1);
+          const hugP = lt > 3.8 ? Math.min(1, (lt - 3.8) / 1.5) : 0;
+          const easeHug = hugP * hugP * (3 - 2 * hugP);
+
+          dad.root.position.set(3.2 - dadWalk * 2.05 - easeHug * 0.26, 0, 0.85 + easeHug * 0.12);
+          dad.root.rotation.y = -1.48;
+          if (dadWalk < 1) {
+            dad.leftLeg.hip.rotation.x = Math.sin(lt * 6.5) * 0.35;
+            dad.rightLeg.hip.rotation.x = -Math.sin(lt * 6.5) * 0.35;
+            dad.setExpression('calm', blinkWave(t, 0.3));
+          } else {
+            // Dad kneels gently down to Hamza's eye level and opens arms for a loving hug!
+            dad.bodyPivot.position.y = -easeHug * 0.36;
+            dad.leftLeg.hip.rotation.x = -easeHug * 0.85;
+            dad.leftLeg.knee.rotation.x = easeHug * 1.45;
+            dad.rightLeg.hip.rotation.x = -easeHug * 0.45;
+            dad.rightLeg.knee.rotation.x = easeHug * 0.8;
+            dad.leftArm.shoulder.rotation.set(-easeHug * 1.1, 0, 0.25 - easeHug * 0.38);
+            dad.leftArm.elbow.rotation.x = -easeHug * 0.6;
+            dad.rightArm.shoulder.rotation.set(-easeHug * 1.1, 0, -0.25 + easeHug * 0.38);
+            dad.rightArm.elbow.rotation.x = -easeHug * 0.6;
+            dad.headGroup.rotation.set(0.16, 0, 0.06 * easeHug);
+            dad.setExpression(lt > 2.6 ? 'happy' : 'calm', blinkWave(t, 0.3));
+          }
+
+          // Hamza stands up bravely, gestures honestly toward broken vase, then steps into Dad's hug!
+          const stepToDad = lt > 3.8 ? easeHug : 0;
+          hamza.root.position.set(-0.78 + stepToDad * 0.64, 0, 1.02);
+          hamza.root.rotation.y = 1.48;
+          if (lt < 3.6) {
+            // Brave confession pointing down at the shattered blue vase
+            hamza.setExpression('sad', blinkWave(t, 0.9));
+            hamza.rightArm.shoulder.rotation.set(-0.65, 0, -0.32);
+            hamza.headGroup.rotation.set(-0.14, 0, 0);
+          } else {
+            // Relieved joyful hug!
+            hamza.setExpression('happy', blinkWave(t, 0.9));
+            hamza.leftArm.shoulder.rotation.set(-easeHug * 1.15, 0, 0.2);
+            hamza.rightArm.shoulder.rotation.set(-easeHug * 1.15, 0, -0.2);
+            hamza.headGroup.rotation.set(-0.08, 0, -0.06 * easeHug);
+          }
+
+          // Anas watches proudly from center-back with a big warm smile!
+          anas.root.position.set(-0.45, 0, -0.85);
+          anas.root.rotation.y = 0.22;
+          anas.setExpression('happy', blinkWave(t, 1.7));
+          if (lt > 4.2) {
+            // Subtle joyful celebration wave
+            anas.rightArm.shoulder.rotation.set(-0.8, 0, -0.35 + Math.sin(lt * 5) * 0.14);
+            anas.rightArm.elbow.rotation.x = -0.6;
+          }
+
+          // Smooth emotional Pixar arc camera gliding around Dad & Hamza's warm hug
+          camera.position.set(0.2 + lt * 0.15, 1.65 - easeHug * 0.14, 4.95 - lt * 0.12);
+          camera.lookAt(0.15, 1.08, 0.78);
+
+        // ============================================================
+        // ACT IV (21.0s – 28.0s): GOLDEN FINALE & "الصدق بينجّي" TITLE!
+        // ============================================================
+        } else {
+          const lt = t - 21.0;
+          dad.root.visible = true;
+          soccerBall.visible = false;
+
+          // Heartwarming family portrait together in golden sunset light
+          dad.root.position.set(0.05, 0, 0.2);
+          dad.root.rotation.y = 0.05;
+          dad.bodyPivot.position.y = -0.28;
+          dad.leftLeg.hip.rotation.x = -0.65;
+          dad.leftLeg.knee.rotation.x = 1.1;
+          dad.leftArm.shoulder.rotation.set(-0.45, 0, 0.55); // Warm arm around Hamza
+          dad.rightArm.shoulder.rotation.set(-0.45, 0, -0.55); // Warm arm around Anas
+          dad.setExpression('happy', blinkWave(t, 0.4));
+
+          hamza.root.position.set(-0.62, 0, 0.48);
+          hamza.root.rotation.y = 0.16;
+          hamza.bodyPivot.position.y = Math.sin(lt * 2.5) * 0.02;
+          hamza.setExpression('happy', blinkWave(t, 1.1));
+
+          anas.root.position.set(0.72, 0, 0.44);
+          anas.root.rotation.y = -0.18;
+          anas.bodyPivot.position.y = Math.sin(lt * 2.5 + 1.0) * 0.02;
+          anas.setExpression('happy', blinkWave(t, 1.9));
+
+          // Slow majestic golden Pixar crane-up placing the smiling family cleanly in the lower half!
+          const crane = Math.min(1, lt / 4.5);
+          const easeCrane = crane * crane * (3 - 2 * crane);
+          camera.position.set(0.1, 1.55 + easeCrane * 0.5, 4.45 + easeCrane * 0.85);
+          camera.lookAt(0.0, 1.55 + easeCrane * 0.62, 0.2);
+        }
+      }
+
+      // ================================================================
+      // CINEMATIC ARABIC PIXAR HUD (RTL Noto Kufi Arabic + Photo-1 Title!)
+      // ================================================================
+      function drawArabicHud(t) {
+        hud.clearRect(0, 0, W, H);
+        hud.direction = 'rtl';
+
+        // Warm filmic vignette
+        hud.save();
+        const vig = hud.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(20,10,4,0.42)');
+        hud.fillStyle = vig;
+        hud.fillRect(0, 0, W, H);
+        hud.restore();
+
+        // Warm golden cross-dissolve light veil on act cuts (7.0s, 14.0s, 21.0s)
+        let glow = 0;
+        for (const cut of [7.0, 14.0, 21.0]) {
+          const dist = Math.abs(t - cut);
+          if (dist < 0.28) glow = Math.max(glow, 1 - dist / 0.28);
+        }
+        if (glow > 0.01) {
+          hud.fillStyle = `rgba(255, 224, 165, ${(glow * 0.42).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+        }
+
+        // Opening fade-in & closing fade-out
+        if (t < 0.5) {
+          hud.fillStyle = `rgba(0,0,0,${(1 - t / 0.5).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+        } else if (t > 27.1) {
+          hud.fillStyle = `rgba(0,0,0,${Math.min(1, (t - 27.1) / 0.9).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+        }
+
+        // Subtle widescreen cinema letterbox bars
+        const barH = Math.round(H * 0.085);
+        hud.fillStyle = '#000';
+        hud.fillRect(0, 0, W, barH);
+        hud.fillRect(0, H - barH, W, barH);
+
+        // Synchronized Egyptian Arabic Story Subtitles (Acts I, II, III)
+        let sub = '';
+        if (t >= 0.4 && t < 3.4) sub = 'في يوم جميل ومشمس... كان حمزة بيلعب بالكورة جوه البيت';
+        else if (t >= 3.45 && t < 6.85) sub = 'وفجأة! الكورة خبطت الفازة الزرقا الغالية وكسرتها حتت!';
+        else if (t >= 7.25 && t < 10.6) sub = 'حمزة خاف جداً وقلق... بس أخوه أنس وقف جنبه';
+        else if (t >= 10.65 && t < 13.85) sub = '«متخافش يا حمزة... الصدق دايماً بينجّي»';
+        else if (t >= 14.25 && t < 17.6) sub = 'حمزة استجمع شجاعته وقال لبابا الحقيقة بكل صدق';
+        else if (t >= 17.65 && t < 20.85) sub = 'فابتسم بابا وحضنه بفخر ومحبة!';
+
+        if (sub) {
+          hud.save();
+          hud.font = '700 28px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.textAlign = 'center';
+          hud.textBaseline = 'middle';
+          const tw = hud.measureText(sub).width;
+          hud.fillStyle = 'rgba(18, 11, 6, 0.72)';
+          hud.beginPath();
+          hud.roundRect((W - tw) / 2 - 28, H * 0.852 - 26, tw + 56, 52, 12);
+          hud.fill();
+          hud.strokeStyle = 'rgba(244, 190, 92, 0.45)';
+          hud.lineWidth = 1.5;
+          hud.stroke();
+          hud.fillStyle = '#FFF7EA';
+          hud.fillText(sub, W / 2, H * 0.852);
+          hud.restore();
+        }
+
+        // Act IV Pixar Arabic Title Card positioned cleanly in upper third above the smiling family!
+        if (t >= 21.4 && t <= 27.6) {
+          const p = Math.min(1, (t - 21.4) / 0.75);
+          const ease = 1 - Math.pow(1 - p, 3);
+          const fadeOut = t > 26.8 ? Math.max(0, (27.6 - t) / 0.8) : 1;
+
+          hud.save();
+          hud.globalAlpha = ease * fadeOut;
+          hud.textAlign = 'center';
+          hud.textBaseline = 'middle';
+
+          // Soft warm top gradient backing behind the title so all 3 smiling faces stay 100% clear below!
+          const topScrim = hud.createLinearGradient(0, barH, 0, H * 0.48);
+          topScrim.addColorStop(0, 'rgba(22, 12, 5, 0.65)');
+          topScrim.addColorStop(0.75, 'rgba(22, 12, 5, 0.35)');
+          topScrim.addColorStop(1, 'rgba(22, 12, 5, 0)');
+          hud.fillStyle = topScrim;
+          hud.fillRect(0, barH, W, H * 0.42);
+
+          // Golden top title matching photo-1.jpg: "قصة حمزة وأنس"
+          hud.font = '800 32px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 8;
+          hud.lineJoin = 'round';
+          hud.strokeStyle = '#1b0f06';
+          hud.strokeText('قصة حمزة وأنس', W / 2, H * 0.165);
+          hud.fillStyle = '#F6BE4F';
+          hud.fillText('قصة حمزة وأنس', W / 2, H * 0.165);
+
+          // Massive bold white outlined main title: "الصدق بينجّي"
+          const s = 0.92 + 0.08 * ease;
+          hud.save();
+          hud.translate(W / 2, H * 0.295);
+          hud.scale(s, s);
+          hud.font = '900 84px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 14;
+          hud.lineJoin = 'round';
+          hud.strokeStyle = '#140a04';
+          hud.shadowColor = 'rgba(0,0,0,0.65)';
+          hud.shadowBlur = 20;
+          hud.strokeText('الصدق بينجّي', 0, 0);
+          hud.fillStyle = '#FFFFFF';
+          hud.fillText('الصدق بينجّي', 0, 0);
+          hud.restore();
+
+          // Warm closing moral subtitle cleanly in the bottom ribbon
+          hud.font = '700 24px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 6;
+          hud.strokeStyle = 'rgba(20, 10, 4, 0.92)';
+          hud.strokeText('الشجاعة الحقيقية تبدأ بكلمة صدق', W / 2, H * 0.855);
+          hud.fillStyle = '#FCE8C2';
+          hud.fillText('الشجاعة الحقيقية تبدأ بكلمة صدق', W / 2, H * 0.855);
+          hud.restore();
+        }
+      }
+
+      window.renderAt = (t) => {
+        updateStory(t);
+        composer.render();
+        drawArabicHud(t);
+        return true;
+      };
+
+      window.__READY = true;
+      window.renderAt(10.5);
+    </script>
+  </body>
+</html>
