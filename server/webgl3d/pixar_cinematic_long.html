@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>قصة حمزة وأنس — الصدق بينجّي (80s Cinematic Pixar 3D Short Film)</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      #stage, #hud {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "three/addons/": "/node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage" width="1280" height="720"></canvas>
+    <canvas id="hud" width="1280" height="720"></canvas>
+
+    <script type="module">
+      import * as THREE from 'three';
+
+      const W = 1280;
+      const H = 720;
+      const canvas = document.getElementById('stage');
+      const hudCanvas = document.getElementById('hud');
+      const hud = hudCanvas.getContext('2d');
+
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setSize(W, H, false);
+      renderer.setPixelRatio(1);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.NoToneMapping;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#090503');
+      const camera = new THREE.PerspectiveCamera(36, W / H, 0.1, 60);
+
+      // Unique Pixar 3D CGI Assets (13 Studio Shots)
+      const ASSET_IDS = [
+        'c01', 'c02', '01', '02', '03', 'c03', '04', 'c05', '05', '06', '07', '08', '09',
+      ];
+
+      // 17-Cut Full 80.0-Second Cinematic Featurette Timeline (Exact Sync to 77.2s Egyptian Arabic Narration!)
+      // أنس = الصغير (بدون نظارة، تيشيرت أخضر) · حمزة = الكبير (بالنظارة، تيشيرت أزرق) · أرنوب = الأرنب الأبيض بشنطته الجلدية
+      const CUTS = [
+        // ACT I: Golden Cairo Establishing & Intact Vase + Curious Bunny (0.0 - 18.4s)
+        { asset: 'c01', start: 0.0,  end: 5.2,  cam0: [-0.28, 0.08, 5.75], cam1: [0.24, -0.02, 5.25], look0: [-0.08, 0.04, 0], look1: [0.12, -0.02, 0], depth: 0.62, fade: 0.45 },
+        { asset: 'c02', start: 5.2,  end: 11.7, cam0: [0.22, 0.04, 5.72],  cam1: [-0.20, -0.03, 5.28],look0: [0.06, 0.02, 0],  look1: [-0.08, -0.02, 0],depth: 0.60, fade: 0.35 },
+        { asset: '01',  start: 11.7, end: 16.0, cam0: [-0.24, -0.03, 5.74],cam1: [0.08, 0.03, 5.36],  look0: [-0.08, 0.0, 0],  look1: [-0.02, -0.02, 0],depth: 0.56, fade: 0.25 },
+        // Tight Reaction Coverage Cut on Hamza (older brother w/ glasses) warning Anas!
+        { asset: '01',  start: 16.0, end: 18.4, cam0: [1.18, 0.22, 3.85],  cam1: [1.32, 0.26, 3.55],  look0: [1.28, 0.16, 0],  look1: [1.34, 0.18, 0],  depth: 0.45, fade: 0.08 },
+
+        // ACT II: The Kick, Vase Shatter Impact & Shocked Bunny (18.4 - 28.5s)
+        { asset: '02',  start: 18.4, end: 21.0, cam0: [0.22, 0.03, 5.68],  cam1: [-0.24, 0.05, 5.24], look0: [0.08, 0.02, 0],  look1: [-0.14, 0.04, 0], depth: 0.60, fade: 0.07 },
+        { asset: '03',  start: 21.0, end: 25.3, cam0: [-0.14, 0.02, 5.18], cam1: [0.20, -0.03, 5.64], look0: [0.10, 0.02, 0],  look1: [-0.04, 0.0, 0],  depth: 0.62, fade: 0.06, impact: true },
+        { asset: 'c03', start: 25.3, end: 28.5, cam0: [-0.24, -0.05, 5.68],cam1: [0.18, -0.02, 5.26], look0: [-0.10, -0.05, 0],look1: [0.12, -0.04, 0], depth: 0.58, fade: 0.25 },
+
+        // ACT III: Fear, Temptation Close-Up, Bunny Comfort & Hamza's Wisdom (28.5 - 42.3s)
+        { asset: '04',  start: 28.5, end: 31.6, cam0: [0.22, 0.04, 5.72],  cam1: [-0.08, -0.02, 5.42],look0: [-0.04, -0.02, 0],look1: [-0.12, -0.04, 0],depth: 0.58, fade: 0.30 },
+        // Intimate Dramatic Close-Up Cut on tearful Anas battling fear & temptation!
+        { asset: '04',  start: 31.6, end: 35.1, cam0: [-1.18, 0.10, 3.65], cam1: [-1.26, 0.16, 3.30], look0: [-1.24, 0.12, 0], look1: [-1.28, 0.15, 0], depth: 0.42, fade: 0.22 },
+        { asset: 'c05', start: 35.1, end: 38.4, cam0: [-0.22, -0.02, 5.68],cam1: [0.16, 0.03, 5.26],  look0: [-0.04, -0.02, 0],look1: [0.06, 0.02, 0],  depth: 0.58, fade: 0.30 },
+        { asset: '05',  start: 38.4, end: 42.3, cam0: [0.18, 0.03, 5.66],  cam1: [-0.16, 0.04, 5.26], look0: [0.02, 0.0, 0],   look1: [0.0, 0.03, 0],   depth: 0.58, fade: 0.28 },
+
+        // ACT IV: Door Opens -> Dad Arrives -> Brave Confession -> Proud Smile (42.3 - 64.5s)
+        // Dramatic Doorway Reveal on Dad entering the sunlit Cairo archway!
+        { asset: '06',  start: 42.3, end: 45.6, cam0: [1.35, 0.18, 3.95],  cam1: [1.10, 0.14, 4.35],  look0: [1.38, 0.15, 0],  look1: [0.95, 0.10, 0],  depth: 0.45, fade: 0.22 },
+        { asset: '06',  start: 45.6, end: 55.2, cam0: [-0.24, -0.02, 5.72],cam1: [0.22, 0.04, 5.30],  look0: [-0.08, -0.02, 0],look1: [0.08, 0.02, 0],  depth: 0.56, fade: 0.30 },
+        // Emotional Tight Reaction Cut on Dad's proud gentle smile!
+        { asset: '07',  start: 55.2, end: 59.0, cam0: [0.72, 0.36, 3.85],  cam1: [0.62, 0.32, 3.55],  look0: [0.68, 0.30, 0],  look1: [0.58, 0.28, 0],  depth: 0.42, fade: 0.25 },
+        { asset: '07',  start: 59.0, end: 64.5, cam0: [0.22, 0.04, 5.70],  cam1: [-0.16, -0.02, 5.28],look0: [0.04, 0.02, 0],  look1: [0.0, 0.02, 0],   depth: 0.58, fade: 0.30 },
+
+        // ACT V: Heartwarming Hug & Golden Family Portrait CinemaScope Finale (64.5 - 80.0s)
+        { asset: '08',  start: 64.5, end: 71.5, cam0: [-0.18, -0.03, 5.66],cam1: [0.16, 0.05, 5.24],  look0: [0.0, 0.02, 0],   look1: [0.0, 0.04, 0],   depth: 0.56, fade: 0.35 },
+        { asset: '09',  start: 71.5, end: 80.0, cam0: [-0.16, 0.02, 5.72], cam1: [0.20, 0.06, 5.30],  look0: [-0.06, 0.0, 0],  look1: [0.04, 0.02, 0],  depth: 0.54, fade: 0.45 },
+      ];
+
+      const planeGeo = new THREE.PlaneGeometry(7.2, 4.05, 96, 54);
+      const loader = new THREE.TextureLoader();
+
+      function loadTex(url, isColor = true) {
+        return new Promise((resolve, reject) => {
+          loader.load(
+            url,
+            (tex) => {
+              tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+              resolve(tex);
+            },
+            undefined,
+            reject,
+          );
+        });
+      }
+
+      function createDepthMat(colorTex, depthTex) {
+        return new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: true,
+          uniforms: {
+            uMap: { value: colorTex },
+            uDepth: { value: depthTex },
+            uScale: { value: 0.56 },
+            uOpacity: { value: 1.0 },
+            uBreath: { value: 0.0 },
+          },
+          vertexShader: `
+            uniform sampler2D uDepth;
+            uniform float uScale;
+            uniform float uBreath;
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              float d = texture2D(uDepth, uv).r;
+              vec3 p = position;
+              p.z += (d - 0.5) * uScale;
+              p.y += sin(uBreath) * 0.01 * smoothstep(0.45, 0.9, d);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uMap;
+            uniform float uOpacity;
+            varying vec2 vUv;
+            void main() {
+              vec4 c = texture2D(uMap, vUv);
+              gl_FragColor = vec4(c.rgb, uOpacity);
+            }
+          `,
+        });
+      }
+
+      // Live 3D Overlay VFX (Floating Golden Sunlit Dust + Ceramic Burst + Volumetric Sunbeams)
+      function makeBokehTex(c0, c1) {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, c0);
+        g.addColorStop(0.35, c1);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+        return new THREE.CanvasTexture(c);
+      }
+
+      const bokehGold = makeBokehTex('rgba(255,248,225,1)', 'rgba(255,195,88,0.45)');
+      const bokehGlint = makeBokehTex('rgba(255,252,235,1)', 'rgba(130,185,255,0.55)');
+
+      const dustN = 260;
+      const dustPos = new Float32Array(dustN * 3);
+      const dustSeeds = [];
+      for (let i = 0; i < dustN; i++) {
+        const x = (Math.random() - 0.5) * 6.8;
+        const y = (Math.random() - 0.5) * 3.8;
+        const z = 0.65 + Math.random() * 1.45;
+        dustPos[i * 3] = x; dustPos[i * 3 + 1] = y; dustPos[i * 3 + 2] = z;
+        dustSeeds.push({ x, y, z, vx: 0.07 + Math.random() * 0.11, vy: 0.05 + Math.random() * 0.12 });
+      }
+      const dustGeo = new THREE.BufferGeometry();
+      dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+      const dustMat = new THREE.PointsMaterial({
+        size: 0.085,
+        map: bokehGold,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const dustPoints = new THREE.Points(dustGeo, dustMat);
+      dustPoints.renderOrder = 10;
+      scene.add(dustPoints);
+
+      // Shimmering ceramic burst right at Crash Impact (t = 21.0s)
+      const burstN = 150;
+      const burstPos = new Float32Array(burstN * 3);
+      const burstSeeds = [];
+      for (let i = 0; i < burstN; i++) {
+        const ang = (i / burstN) * Math.PI * 2 + (i % 5) * 0.21;
+        const spd = 0.75 + ((i * 23) % 10) * 0.26;
+        burstSeeds.push({
+          vx: Math.cos(ang) * spd,
+          vy: 0.45 + Math.sin(ang) * spd * 0.85,
+          vz: 0.65 + ((i * 17) % 10) * 0.18,
+        });
+      }
+      const burstGeo = new THREE.BufferGeometry();
+      burstGeo.setAttribute('position', new THREE.BufferAttribute(burstPos, 3));
+      const burstMat = new THREE.PointsMaterial({
+        size: 0.15,
+        map: bokehGlint,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const burstPoints = new THREE.Points(burstGeo, burstMat);
+      burstPoints.renderOrder = 12;
+      scene.add(burstPoints);
+
+      // Soft volumetric golden window sunbeams
+      const rayGeo = new THREE.PlaneGeometry(2.6, 5.2);
+      const rayCanvas = document.createElement('canvas');
+      rayCanvas.width = 128; rayCanvas.height = 256;
+      const rCtx = rayCanvas.getContext('2d');
+      const rg = rCtx.createLinearGradient(0, 0, 128, 0);
+      rg.addColorStop(0, 'rgba(255,214,128,0)');
+      rg.addColorStop(0.5, 'rgba(255,218,140,0.40)');
+      rg.addColorStop(1, 'rgba(255,214,128,0)');
+      rCtx.fillStyle = rg;
+      rCtx.fillRect(0, 0, 128, 256);
+      const rayTex = new THREE.CanvasTexture(rayCanvas);
+
+      const sunRays = [];
+      for (let i = 0; i < 3; i++) {
+        const ray = new THREE.Mesh(
+          rayGeo,
+          new THREE.MeshBasicMaterial({
+            map: rayTex,
+            transparent: true,
+            opacity: 0.11,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        ray.position.set(-1.3 + i * 1.65, 0.3, 0.95);
+        ray.rotation.z = -0.42;
+        ray.renderOrder = 9;
+        scene.add(ray);
+        sunRays.push(ray);
+      }
+
+      // Synchronized Egyptian Arabic Story Subtitles (Exact Match to 77.2s Narration!)
+      const SUBTITLES = [
+        [0.5,  5.0,  'في عصر يوم جميل ومشمس في القاهرة... كانت شمس الغروب بتنور البيت الدافي'],
+        [5.1,  11.5, 'على الترابيزة الخشب كانت فازة ماما الزرقا الغالية... والأرنوب الصغير بيتفرج بفضول'],
+        [11.6, 15.8, 'أنس الصغير كان فرحان جداً وبيلعب بالكورة جوه الصالة'],
+        [15.9, 18.3, 'وأخوه الكبير حمزة قاله: «خلي بالك يا أنس بلاش كورة هنا!»'],
+        [18.4, 20.9, 'لكن أنس شاط الكورة جامد...'],
+        [21.0, 25.1, 'وفجأة! الكورة طارت وخبطت الفازة الزرقا وكسرتها حتت على السجادة!'],
+        [25.2, 28.4, 'البيت سكت فجأة... حتى الأرنوب الصغير استخبى بخوف!'],
+        [28.5, 31.5, 'أنس قعد على ركبته خايف... وقلبه بيدق بسرعة'],
+        [31.6, 35.0, 'يا ترى يخبي الحتت المكسورة... ولا يقول إنه مش هو؟'],
+        [35.1, 38.3, 'قرّب منه الأرنوب بحنية... ونزل أخوه الكبير حمزة وطبطب على كتفه'],
+        [38.4, 42.1, '«متخافش يا أنس... الكدب بيكبّر المشكلة، لكن الصدق دايماً بينجّي»'],
+        [42.2, 45.4, 'وفجأة... باب البيت اتفتح ودخل بابا!'],
+        [45.5, 50.6, 'أنس أخد نفس عميق واستجمع كل شجاعته ووقف قدام بابا بكل صدق'],
+        [50.7, 55.1, '«أنا آسف يا بابا... أنا اللي كسرت الفازة بالغلط»'],
+        [55.2, 58.9, 'سكت بابا لحظة وهو بيبص للفازة...'],
+        [59.0, 64.4, 'وبعدين ابتسم ابتسامة كلها فخر وحنية... ونزل على ركبته وفتح له حضنه!'],
+        [64.5, 67.6, 'حضنه بابا بقوة وقاله: «أنا فخور بيك يا بطل!»'],
+        [67.7, 71.4, '«الفازة تتعوض... لكن صدقك وشجاعتك أغلى من أي حاجة»'],
+        [71.5, 74.9, 'وتعاونوا كلهم سوا بابتسامة ومحبة...'],
+      ];
+
+      function drawCinemaHud(t) {
+        hud.clearRect(0, 0, W, H);
+        hud.direction = 'rtl';
+
+        // Warm filmic vignette
+        hud.save();
+        const vig = hud.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, W * 0.64);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(16,8,2,0.42)');
+        hud.fillStyle = vig;
+        hud.fillRect(0, 0, W, H);
+        hud.restore();
+
+        // Warm golden impact flash right at t = 21.0s!
+        const crashDist = Math.abs(t - 21.0);
+        if (crashDist < 0.25) {
+          const fl = 1 - crashDist / 0.25;
+          hud.save();
+          hud.globalCompositeOperation = 'screen';
+          hud.fillStyle = `rgba(255, 228, 168, ${(fl * 0.48).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+          hud.restore();
+        }
+
+        // Theatrical opening fade-in & closing fade-out
+        if (t < 0.8) {
+          hud.fillStyle = `rgba(0,0,0,${(1 - t / 0.8).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+        } else if (t > 78.8) {
+          hud.fillStyle = `rgba(0,0,0,${Math.min(1, (t - 78.8) / 1.2).toFixed(3)})`;
+          hud.fillRect(0, 0, W, H);
+        }
+
+        // True CinemaScope matte black widescreen letterbox bars
+        const barH = Math.round(H * 0.082);
+        hud.fillStyle = '#000';
+        hud.fillRect(0, 0, W, barH);
+        hud.fillRect(0, H - barH, W, barH);
+
+        // Opening Theatrical Title Card over Golden Cairo Skyline (0.8s - 4.6s)
+        if (t >= 0.8 && t <= 4.7) {
+          const fin = Math.min(1, (t - 0.8) / 0.65);
+          const fout = t > 3.9 ? Math.max(0, (4.7 - t) / 0.8) : 1;
+          hud.save();
+          hud.globalAlpha = fin * fout;
+          hud.textAlign = 'center';
+          hud.textBaseline = 'middle';
+
+          hud.font = '700 22px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 6;
+          hud.strokeStyle = 'rgba(20,10,4,0.85)';
+          hud.strokeText('فيلم قصير ثلاثي الأبعاد', W / 2, H * 0.22);
+          hud.fillStyle = '#FCE6BA';
+          hud.fillText('فيلم قصير ثلاثي الأبعاد', W / 2, H * 0.22);
+
+          hud.font = '900 62px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 12;
+          hud.lineJoin = 'round';
+          hud.strokeStyle = '#140a04';
+          hud.strokeText('قصة حمزة وأنس', W / 2, H * 0.33);
+          hud.fillStyle = '#F6BE4F';
+          hud.fillText('قصة حمزة وأنس', W / 2, H * 0.33);
+          hud.restore();
+        }
+
+        // Synchronized Egyptian Arabic Subtitles (0.5s - 74.9s)
+        let sub = '';
+        for (const [s0, s1, txt] of SUBTITLES) {
+          if (t >= s0 && t < s1) { sub = txt; break; }
+        }
+        if (sub) {
+          hud.save();
+          hud.font = '700 24px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.textAlign = 'center';
+          hud.textBaseline = 'middle';
+          const tw = hud.measureText(sub).width;
+          hud.fillStyle = 'rgba(14, 9, 4, 0.74)';
+          hud.beginPath();
+          hud.roundRect((W - tw) / 2 - 24, H * 0.864 - 23, tw + 48, 46, 11);
+          hud.fill();
+          hud.strokeStyle = 'rgba(246, 190, 82, 0.48)';
+          hud.lineWidth = 1.5;
+          hud.stroke();
+          hud.fillStyle = '#FFF9EE';
+          hud.fillText(sub, W / 2, H * 0.864);
+          hud.restore();
+        }
+
+        // Grand CinemaScope Finale Title Card on the open golden RIGHT half (72.4s - 79.4s)!
+        if (t >= 72.4 && t <= 79.4) {
+          const p = Math.min(1, (t - 72.4) / 0.85);
+          const ease = 1 - Math.pow(1 - p, 3);
+          const fadeOut = t > 78.4 ? Math.max(0, (79.4 - t) / 1.0) : 1;
+
+          const cx = W * 0.73;
+          hud.save();
+          hud.globalAlpha = ease * fadeOut;
+          hud.textAlign = 'center';
+          hud.textBaseline = 'middle';
+
+          hud.font = '800 34px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 9;
+          hud.lineJoin = 'round';
+          hud.strokeStyle = '#180d05';
+          hud.strokeText('قصة حمزة وأنس', cx, H * 0.36);
+          hud.fillStyle = '#F6BE4F';
+          hud.fillText('قصة حمزة وأنس', cx, H * 0.36);
+
+          const s = 0.9 + 0.1 * ease;
+          hud.save();
+          hud.translate(cx, H * 0.495);
+          hud.scale(s, s);
+          hud.font = '900 84px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 15;
+          hud.lineJoin = 'round';
+          hud.strokeStyle = '#140a04';
+          hud.shadowColor = 'rgba(0,0,0,0.58)';
+          hud.shadowBlur = 18;
+          hud.strokeText('الصدق بينجّي', 0, 0);
+          hud.fillStyle = '#FFFFFF';
+          hud.fillText('الصدق بينجّي', 0, 0);
+          hud.restore();
+
+          hud.font = '700 22px "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif';
+          hud.lineWidth = 6;
+          hud.strokeStyle = 'rgba(20, 10, 4, 0.92)';
+          hud.strokeText('الشجاعة الحقيقية تبدأ بكلمة صدق', cx, H * 0.635);
+          hud.fillStyle = '#FDEBC9';
+          hud.fillText('الشجاعة الحقيقية تبدأ بكلمة صدق', cx, H * 0.635);
+          hud.restore();
+        }
+      }
+
+      function easeInOut(x) {
+        return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+      }
+
+      const assetMap = {};
+
+      async function init() {
+        // Load all 13 unique Pixar 3D CGI shots + sculpted depth maps
+        await Promise.all(
+          ASSET_IDS.map(async (aid) => {
+            const [colTex, depTex] = await Promise.all([
+              loadTex(`/server/renders/pixar_long_assets/shot_${aid}.jpg`, true),
+              loadTex(`/server/renders/pixar_long_assets/depth_${aid}.png`, false),
+            ]);
+            const matA = createDepthMat(colTex, depTex);
+            const matB = createDepthMat(colTex, depTex);
+            const meshA = new THREE.Mesh(planeGeo, matA);
+            const meshB = new THREE.Mesh(planeGeo, matB);
+            meshA.visible = false;
+            meshB.visible = false;
+            scene.add(meshA);
+            scene.add(meshB);
+            assetMap[aid] = { meshA, matA, meshB, matB };
+          }),
+        );
+
+        window.renderAt = (t) => {
+          let idx = CUTS.length - 1;
+          for (let i = 0; i < CUTS.length; i++) {
+            if (t >= CUTS[i].start && t < CUTS[i].end) {
+              idx = i;
+              break;
+            }
+          }
+          const cur = CUTS[idx];
+          const prev = idx > 0 ? CUTS[idx - 1] : null;
+          const fadeDur = cur.fade || 0.25;
+
+          // Hide all meshes first
+          for (const aid of ASSET_IDS) {
+            assetMap[aid].meshA.visible = false;
+            assetMap[aid].meshB.visible = false;
+          }
+
+          // Active shot on meshA
+          const activeObj = assetMap[cur.asset];
+          activeObj.meshA.visible = true;
+          activeObj.meshA.position.z = 0;
+          activeObj.meshA.renderOrder = 2;
+          activeObj.matA.uniforms.uScale.value = cur.depth;
+          activeObj.matA.uniforms.uBreath.value = t * 2.2;
+          const fadeIn = idx > 0 ? Math.min(1, Math.max(0, (t - cur.start) / fadeDur)) : 1.0;
+          activeObj.matA.uniforms.uOpacity.value = fadeIn;
+
+          // Previous shot crossfade on meshB (only when transitioning between different assets!)
+          if (prev && prev.asset !== cur.asset && t - cur.start < fadeDur) {
+            const prevObj = assetMap[prev.asset];
+            prevObj.meshB.visible = true;
+            prevObj.meshB.position.z = -0.02;
+            prevObj.meshB.renderOrder = 1;
+            prevObj.matB.uniforms.uScale.value = prev.depth;
+            prevObj.matB.uniforms.uBreath.value = t * 2.2;
+            prevObj.matB.uniforms.uOpacity.value = 1.0;
+          }
+
+          // Smooth 3D Cinema Camera Dolly/Orbit around the sculpted depth mesh!
+          const p = Math.min(1, Math.max(0, (t - cur.start) / (cur.end - cur.start)));
+          const ep = easeInOut(p);
+          let shakeX = 0, shakeY = 0;
+          if (cur.impact && t >= cur.start && t < cur.start + 0.55) {
+            const mag = (1 - (t - cur.start) / 0.55) * 0.095;
+            shakeX = Math.sin(t * 74) * mag;
+            shakeY = Math.cos(t * 64) * mag * 0.72;
+          }
+          camera.position.set(
+            cur.cam0[0] + (cur.cam1[0] - cur.cam0[0]) * ep + shakeX,
+            cur.cam0[1] + (cur.cam1[1] - cur.cam0[1]) * ep + shakeY,
+            cur.cam0[2] + (cur.cam1[2] - cur.cam0[2]) * ep,
+          );
+          camera.lookAt(
+            cur.look0[0] + (cur.look1[0] - cur.look0[0]) * ep,
+            cur.look0[1] + (cur.look1[1] - cur.look0[1]) * ep,
+            0,
+          );
+
+          // Animate floating golden sunlit dust motes
+          const arr = dustGeo.attributes.position.array;
+          const boost = t >= 64.5 ? 2.1 : 1.0;
+          for (let i = 0; i < dustN; i++) {
+            const d = dustSeeds[i];
+            arr[i * 3] = ((d.x + t * d.vx + 3.4) % 6.8 + 6.8) % 6.8 - 3.4;
+            arr[i * 3 + 1] = ((d.y + t * d.vy * boost + 1.9) % 3.8 + 3.8) % 3.8 - 1.9;
+          }
+          dustGeo.attributes.position.needsUpdate = true;
+          dustMat.opacity = t >= 64.5 ? 0.78 : 0.50;
+
+          // Animate volumetric golden window sunbeams
+          for (let i = 0; i < sunRays.length; i++) {
+            sunRays[i].position.x = -1.4 + i * 1.65 + Math.sin(t * 0.4 + i) * 0.18;
+            sunRays[i].material.opacity = (t >= 64.5 ? 0.15 : 0.10) + Math.sin(t * 0.85 + i) * 0.025;
+          }
+
+          // Shimmering ceramic glaze & dust burst right at Crash Impact (t = 21.0s)!
+          if (t >= 21.0 && t < 23.0) {
+            const dt = t - 21.0;
+            const bArr = burstGeo.attributes.position.array;
+            for (let i = 0; i < burstN; i++) {
+              const s = burstSeeds[i];
+              bArr[i * 3] = 1.25 + s.vx * dt;
+              bArr[i * 3 + 1] = 0.05 + s.vy * dt - 1.35 * dt * dt;
+              bArr[i * 3 + 2] = 0.8 + s.vz * dt;
+            }
+            burstGeo.attributes.position.needsUpdate = true;
+            burstMat.opacity = Math.max(0, 1 - dt / 1.95) * 0.88;
+          } else {
+            burstMat.opacity = 0;
+          }
+
+          renderer.render(scene, camera);
+          drawCinemaHud(t);
+          return true;
+        };
+
+        window.__READY = true;
+        window.renderAt(2.5);
+      }
+
+      init();
+    </script>
+  </body>
+</html>
