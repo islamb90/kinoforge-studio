@@ -165,7 +165,7 @@ def generate_pixar_score_with_impact(path: pathlib.Path, duration: float = 28.0,
                 if dc >= 0.0:
                     chime += math.sin(2.0 * math.pi * cf * dc) * math.exp(-dc * 2.4) * 0.12
 
-        env = min(1.0, t / 0.45) * min(1.0, max(0.0, (duration - t) / 1.0))
+        env = min(1.0, t / 0.45) * min(1.0, max(0.0, (duration - t) / 2.2))
         sample = math.tanh((pad + piano + shatter + chime) * env * 0.85)
         frames += struct.pack("<h", int(max(-1.0, min(1.0, sample)) * 32767))
 
