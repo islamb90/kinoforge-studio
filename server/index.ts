@@ -40,6 +40,10 @@ import {
   resolveAssetPath,
   transcodeCanvasCaptureToMp4,
 } from './ffmpegEngine.js';
+import {
+  generateConnectedPipeline,
+  inspectFinalVideoMp4,
+} from './pipelineEngine.js';
 
 const app = express();
 const PORT = Number(process.env.API_PORT || 3001);
@@ -71,6 +75,51 @@ app.get('/api/health', async (_req, res) => {
     ffmpeg: ffmpegVersion,
     renderJobs: listRenderJobs().length,
   });
+});
+
+// 7-Step Connected AI Video Production Pipeline (Steps 01 -> 06)
+app.post('/api/pipeline/generate', async (req, res) => {
+  try {
+    const {
+      topic = '',
+      language = 'ar',
+      aspectRatio = '9:16',
+      style = 'cinema-trailer',
+    } = req.body as {
+      topic?: string;
+      language?: 'en' | 'ar';
+      aspectRatio?: AspectRatio;
+      style?: 'cinema-trailer' | 'viral-story' | 'product-film' | 'documentary';
+    };
+
+    const plan = await generateConnectedPipeline({
+      topic,
+      language,
+      aspectRatio,
+      style,
+    });
+    res.json({ plan });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Step 07: Final Exported MP4 Inspection (Gemini 2.5 Video+Audio Multimodal QC + FFprobe Audit)
+app.post('/api/pipeline/qc-video', async (req, res) => {
+  try {
+    const { videoUrl, language = 'ar' } = req.body as {
+      videoUrl?: string;
+      language?: 'en' | 'ar';
+    };
+    if (!videoUrl) {
+      res.status(400).json({ error: 'videoUrl is required to run Step 07 MP4 QC.' });
+      return;
+    }
+    const report = await inspectFinalVideoMp4({ videoUrl, language });
+    res.json({ report });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 // Unified multi-model cloud AI video catalog (fal.ai + Replicate)

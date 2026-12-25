@@ -15,12 +15,14 @@ import {
   UserSquare2,
   Volume2,
   VolumeX,
+  Workflow,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AvatarInspector } from './components/AvatarInspector';
 import { CinemaInspector, type CloudVideoModelWithStatus } from './components/CinemaInspector';
 import { ExportModal } from './components/ExportModal';
 import { MotionInspector } from './components/MotionInspector';
+import { PipelineInspector } from './components/PipelineInspector';
 import { ProvidersModal } from './components/ProvidersModal';
 import { ShortsInspector } from './components/ShortsInspector';
 import { TimelineDock } from './components/TimelineDock';
@@ -73,7 +75,7 @@ function repackVideoTrack(clips: TimelineClip[]): TimelineClip[] {
 }
 
 export function App() {
-  const [mode, setMode] = useState<StudioMode>('cinema');
+  const [mode, setMode] = useState<StudioMode>('pipeline');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [clips, setClips] = useState<TimelineClip[]>(INITIAL_CLIPS);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(INITIAL_CLIPS[0].id);
@@ -765,6 +767,14 @@ export function App() {
 
         <nav className="mode-nav" aria-label="Video generation studio modes">
           <button
+            id="tab-pipeline"
+            type="button"
+            className={`mode-tab ${mode === 'pipeline' ? 'active' : ''}`}
+            onClick={() => setMode('pipeline')}
+          >
+            <Workflow size={14} /> 7-Step Pipeline
+          </button>
+          <button
             id="tab-cinema"
             type="button"
             className={`mode-tab ${mode === 'cinema' ? 'active' : ''}`}
@@ -839,6 +849,7 @@ export function App() {
         <aside className="inspector-pane">
           <div className="pane-header">
             <h2 className="pane-title">
+              {mode === 'pipeline' && '7-Step AI Pipeline'}
               {mode === 'cinema' && 'Cinema AI Director'}
               {mode === 'shorts' && 'Viral Shorts & Faceless'}
               {mode === 'motion' && 'Programmatic Motion Lab'}
@@ -846,6 +857,26 @@ export function App() {
             </h2>
             <span className="pane-badge">{aspectRatio}</span>
           </div>
+
+          {mode === 'pipeline' && (
+            <PipelineInspector
+              aspectRatio={aspectRatio}
+              renderJobs={renderJobs}
+              onLoadPipelineToTimeline={(nextClips, aspect, letterbox, mood) => {
+                setAspectRatio(aspect);
+                setShowLetterbox(letterbox);
+                setAudioMood(mood);
+                setClips(nextClips);
+                setSelectedClipId(nextClips[0]?.id ?? null);
+                setCurrentTime(0.4);
+                setIsPlaying(true);
+                showToast('Loaded 7-Step Pipeline cuts onto the sequence timeline.');
+              }}
+              onAnimateShotCloud={handleGenerateCloudVideo}
+              onOpenExport={() => setShowExportModal(true)}
+              onToast={showToast}
+            />
+          )}
 
           {mode === 'cinema' && (
             <CinemaInspector

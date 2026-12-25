@@ -1,4 +1,4 @@
-export type StudioMode = 'cinema' | 'shorts' | 'motion' | 'avatar' | 'timeline';
+export type StudioMode = 'pipeline' | 'cinema' | 'shorts' | 'motion' | 'avatar' | 'timeline';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 
