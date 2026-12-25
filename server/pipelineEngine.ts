@@ -563,3 +563,246 @@ export async function inspectFinalVideoMp4(params: {
     aiStudioPrompt,
   };
 }
+
+export interface ViralSeoPack {
+  engine: 'gemini-search-grounded' | 'egypt-mena-curated';
+  topic: string;
+  region: string;
+  language: 'ar' | 'en';
+  generatedAt: string;
+  recentSearchedQueries: string[];
+  youtubeHorizontal: {
+    titles: string[];
+    description: string;
+    chapters: Array<{ time: string; label: string }>;
+    tags: string[];
+    topHashtags: string[];
+    pinnedComment: string;
+  };
+  verticalShortsReelsTikTok: {
+    hookCaption: string;
+    tiktokHashtags: string[];
+    reelsHashtags: string[];
+    youtubeShortsHashtags: string[];
+  };
+  bestPostingTimesCairo: string[];
+}
+
+export async function generateViralSeoPack(params: {
+  topic: string;
+  language?: 'ar' | 'en';
+  region?: string;
+}): Promise<ViralSeoPack> {
+  const topic = params.topic.trim() || 'قصة حمزة وأنس — الصدق بينجّي';
+  const language = params.language ?? 'ar';
+  const region = params.region ?? 'Egypt & MENA';
+  const geminiKey = getProviderKey('google-veo') || process.env.GEMINI_API_KEY;
+
+  const fallbackPack: ViralSeoPack = {
+    engine: 'egypt-mena-curated',
+    topic,
+    region,
+    language,
+    generatedAt: new Date().toISOString(),
+    recentSearchedQueries: [
+      'قصص اطفال قبل النوم بالعامية المصرية',
+      'قصص اطفال كرتون تعليمية عن الصدق',
+      'حواديت اطفال قبل النوم هادفة',
+      'قصص اطفال 3D بيكسار بالعربي',
+      'قصة الصدق والامانة للاطفال',
+      'قصص تربوية واخلاقية للاطفال بدون موسيقى مزعجة',
+      'حكايات اطفال عربية جديدة 2026',
+      'كرتون اطفال تعليمي عن الصدق والشجاعة',
+    ],
+    youtubeHorizontal: {
+      titles: [
+        'قصة حمزة وأنس: الصدق بينجّي ✨ | فيلم كرتون 3D بالعامية المصرية | قصص أطفال قبل النوم (القصة الكاملة)',
+        'أنس كسر الفازة الغالية! 😱 هل هيقول الحقيقة لبابا؟ | قصة حمزة وأنس (الصدق بينجّي) كرتون 3D للأطفال',
+        'قصة الصدق بينجّي مع حمزة وأنس وأرنوب 🐰 | قصص أطفال تعليمية وتربوية قبل النوم بالعامية المصرية',
+      ],
+      description:
+        'في عصر يوم مشمس في قلب القاهرة 🌅، أنس الصغير (بدون نظارة) بيلعب بالكورة جوه الصالة وفجأة بتحصل مفاجأة صادمة! الفازة الزرقا الغالية بتتكسر حتت 😱\n' +
+        'يا ترى أنس هيسمع صوت الخوف ولا هيسمع نصيحة أخوه الكبير حمزة (بالنظارة) وصديقهم اللطيف أرنوب؟ 🐰💛\n\n' +
+        'قصة أطفال تربوية هادفة بستايل بيكسار 3D وبالعامية المصرية الدافئة لتعليم الأطفال قيمة الصدق، الأمانة، الشجاعة، والاعتذار عند الخطأ.\n\n' +
+        '📌 الفصول (Chapters):\n' +
+        '00:00 المقدمة — عصر مشمس في القاهرة\n' +
+        '00:12 الفصل الأول: التعرف على حمزة وأنس وأرنوب والفازة الغالية\n' +
+        '02:20 الفصل الثاني: مباراة الكورة والمفاجأة الصادمة!\n' +
+        '04:00 الفصل الثالث: صوت الخوف وحكمة حمزة الكبير\n' +
+        '05:45 الفصل الرابع: دخول بابا ولحظة الحقيقة والشجاعة\n' +
+        '07:10 الفصل الخامس: فخر بابا والحضن الدافئ\n' +
+        '08:25 الفصل السادس: 3 دروس ذهبية وأسئلة لأبطالنا الصغار\n\n' +
+        '💬 اكتبولنا في التعليقات: لو كنت مكان أنس، كنت هتعمل إيه؟ واكتبوا اسم قصة تحبوا نعملها الحلقة الجاية مع حمزة وأنس وأرنوب!\n\n' +
+        '#قصص_اطفال #الصدق_بينجي #قصص_قبل_النوم #حواديت_اطفال #قصة_حمزة_وأنس',
+      chapters: [
+        { time: '00:00', label: 'المقدمة — عصر مشمس في القاهرة' },
+        { time: '00:12', label: 'الفصل الأول: حمزة وأنس وأرنوب والفازة الغالية' },
+        { time: '02:20', label: 'الفصل الثاني: مباراة الكورة والمفاجأة!' },
+        { time: '04:00', label: 'الفصل الثالث: صوت الخوف وحكمة حمزة' },
+        { time: '05:45', label: 'الفصل الرابع: دخول بابا ولحظة الحقيقة' },
+        { time: '07:10', label: 'الفصل الخامس: فخر بابا والحضن الدافئ' },
+        { time: '08:25', label: 'الفصل السادس: الدروس المستفادة وخاتمة هادئة' },
+      ],
+      tags: [
+        'قصص اطفال',
+        'قصص اطفال قبل النوم',
+        'قصص اطفال بالعامية المصرية',
+        'قصة حمزة وأنس',
+        'الصدق بينجي',
+        'الصدق ينجي',
+        'قصص عن الصدق للاطفال',
+        'قصص اطفال تعليمية',
+        'قصص اطفال هادفة',
+        'قصص تربوية للاطفال',
+        'حواديت قبل النوم',
+        'حواديت اطفال مصرية',
+        'كرتون اطفال 3D',
+        'كرتون بيكسار بالعربي',
+        'قصص عربية للاطفال',
+        'قصة الصدق والامانة',
+        'حكايات اطفال قبل النوم',
+        'تعليم الاخلاق للاطفال',
+        'تربية ايجابية للاطفال',
+        'فيلم كرتون قصير للاطفال',
+        'قصص بالذكاء الاصطناعي',
+        'Arabic bedtime stories',
+        'Egyptian Arabic kids story',
+        'kids moral story honesty',
+      ],
+      topHashtags: ['#قصص_اطفال', '#الصدق_بينجي', '#قصص_قبل_النوم', '#حواديت_اطفال', '#قصة_حمزة_وأنس'],
+      pinnedComment:
+        'سؤال لأبطالنا الشطار 💛🐰: لو كنتم مكان أنس الصغير النهارده، كنتم هتقولوا الحقيقة لبابا زيه؟ اكتبوا إجابتكم واسم القصة اللي نفسكم تشوفوها الحلقة الجاية مع حمزة وأنس وأرنوب! 👇✨',
+    },
+    verticalShortsReelsTikTok: {
+      hookCaption:
+        'أنس الصغير كسر فازة ماما الغالية بالكورة 😱⚽ هل هيخبيها ولا هيسمع كلام أخوه الكبير حمزة؟ 👓💛 شوف رد فعل بابا في الآخر! 🥹✨\n\nاكتب «الصدق بينجّي» في التعليقات لو عجبتك القصة 👇🐰',
+      tiktokHashtags: [
+        '#قصص_اطفال',
+        '#حواديت_قبل_النوم',
+        '#الصدق_بينجي',
+        '#قصة_حمزة_وأنس',
+        '#قصص_بالعامية_المصرية',
+        '#قصص_تربوية',
+        '#تربية_ايجابية',
+        '#كرتون_اطفال',
+        '#بيكسار',
+        '#مصر',
+        '#ترند_مصر',
+        '#اكسبلور',
+        '#تيك_توك',
+        '#اطفال',
+        '#fyp',
+      ],
+      reelsHashtags: [
+        '#قصص_اطفال',
+        '#قصص_قبل_النوم',
+        '#حواديت_اطفال',
+        '#الصدق_ينجي',
+        '#الصدق_بينجي',
+        '#تربية_الابناء',
+        '#تربية_ايجابية',
+        '#قصة_وعبرة',
+        '#امهات_مصر',
+        '#كرتون_3D',
+        '#ذكاء_اصطناعي',
+        '#اكسبلور_فولو',
+        '#ريلز',
+        '#مصر',
+        '#arabicstories',
+      ],
+      youtubeShortsHashtags: [
+        '#shorts',
+        '#قصص_اطفال',
+        '#قصص_قبل_النوم',
+        '#الصدق_بينجي',
+        '#حواديت_اطفال',
+        '#قصص_تربوية',
+        '#كرتون_اطفال',
+        '#قصص_عربية',
+        '#الصدق',
+        '#kidsstories',
+      ],
+    },
+    bestPostingTimesCairo: [
+      'YouTube 16:9 Full Story: 7:00 PM – 8:30 PM بتوقيت القاهرة (قبل وقت نوم الأطفال مباشرة)',
+      'YouTube Shorts / Reels / TikTok (9:16): 4:00 PM – 6:00 PM أو 8:30 PM – 10:00 PM بتوقيت القاهرة (وقت تصفح الأمهات والعائلة)',
+      'أفضل أيام الأسبوع في مصر والخليج: الخميس والجمعة والسبت',
+    ],
+  };
+
+  if (geminiKey) {
+    try {
+      const prompt =
+        `You are an expert Egyptian/Arabic YouTube, TikTok & Instagram Reels growth strategist in 2026. ` +
+        `Use Google Search to find current high-search Arabic/Egyptian keywords and hashtags for the video topic: "${topic}" (Region: ${region}, Language: ${language}). ` +
+        `Return ONLY valid JSON (no markdown fences) matching this schema:\n` +
+        `{\n` +
+        `  "recentSearchedQueries": ["8 real Arabic/Egyptian search queries"],\n` +
+        `  "youtubeHorizontal": {\n` +
+        `    "titles": ["3 high-CTR Arabic SEO titles"],\n` +
+        `    "description": "Engaging Arabic YouTube description with emoji & timestamps",\n` +
+        `    "chapters": [{"time":"00:00","label":"..."}],\n` +
+        `    "tags": ["20 high-search Arabic & bilingual YouTube tags"],\n` +
+        `    "topHashtags": ["#5 top hashtags"],\n` +
+        `    "pinnedComment": "Engaging Arabic pinned question"\n` +
+        `  },\n` +
+        `  "verticalShortsReelsTikTok": {\n` +
+        `    "hookCaption": "Viral Egyptian Arabic hook caption with CTA",\n` +
+        `    "tiktokHashtags": ["15 trending Arabic/Egypt TikTok hashtags"],\n` +
+        `    "reelsHashtags": ["15 trending Instagram Reels Arabic/Egypt hashtags"],\n` +
+        `    "youtubeShortsHashtags": ["10 trending YouTube Shorts hashtags"]\n` +
+        `  },\n` +
+        `  "bestPostingTimesCairo": ["3 concise Cairo EET posting windows"]\n` +
+        `}`;
+
+      const res = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }],
+            generationConfig: { temperature: 0.4 },
+          }),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]) as Partial<ViralSeoPack>;
+          if (parsed.recentSearchedQueries?.length && parsed.youtubeHorizontal && parsed.verticalShortsReelsTikTok) {
+            return {
+              engine: 'gemini-search-grounded',
+              topic,
+              region,
+              language,
+              generatedAt: new Date().toISOString(),
+              recentSearchedQueries: parsed.recentSearchedQueries,
+              youtubeHorizontal: {
+                ...fallbackPack.youtubeHorizontal,
+                ...parsed.youtubeHorizontal,
+              },
+              verticalShortsReelsTikTok: {
+                ...fallbackPack.verticalShortsReelsTikTok,
+                ...parsed.verticalShortsReelsTikTok,
+              },
+              bestPostingTimesCairo: parsed.bestPostingTimesCairo?.length
+                ? parsed.bestPostingTimesCairo
+                : fallbackPack.bestPostingTimesCairo,
+            };
+          }
+        }
+      }
+    } catch {
+      // fall through cleanly to Egypt/MENA curated SEO pack
+    }
+  }
+
+  return fallbackPack;
+}
+

@@ -1,6 +1,24 @@
-import { Download, Flame, Layers, Sparkles, Volume2 } from 'lucide-react';
+import { Copy, Download, Flame, Hash, Layers, Sparkles, Volume2 } from 'lucide-react';
 import React, { useState } from 'react';
 import type { CaptionStyle, ShortsScene } from '../types/studio';
+
+interface ViralSeoPackView {
+  engine: string;
+  recentSearchedQueries: string[];
+  youtubeHorizontal: {
+    titles: string[];
+    tags: string[];
+    topHashtags: string[];
+    pinnedComment: string;
+  };
+  verticalShortsReelsTikTok: {
+    hookCaption: string;
+    tiktokHashtags: string[];
+    reelsHashtags: string[];
+    youtubeShortsHashtags: string[];
+  };
+  bestPostingTimesCairo: string[];
+}
 
 interface ShortsInspectorProps {
   onLoadShortToTimeline: (scenes: ShortsScene[], captionStyle: CaptionStyle, title: string) => void;
@@ -43,13 +61,39 @@ export const ShortsInspector: React.FC<ShortsInspectorProps> = ({
   onExportSrt,
   onToast,
 }) => {
-  const [topic, setTopic] = useState('Why 24fps Cinema Still Feels Magical');
+  const [topic, setTopic] = useState('قصة حمزة وأنس — الصدق بينجّي');
   const [tone, setTone] = useState<'viral-hook' | 'documentary' | 'luxury-editorial' | 'tech-explainer'>('viral-hook');
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>('hormozi-bold');
   const [scenes, setScenes] = useState<ShortsScene[]>(DEFAULT_SCENES);
   const [hookScore, setHookScore] = useState(94);
   const [voiceNote, setVoiceNote] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [seoLoading, setSeoLoading] = useState(false);
+  const [seoPack, setSeoPack] = useState<ViralSeoPackView | null>(null);
+
+  const handleGenerateSeoPack = async () => {
+    setSeoLoading(true);
+    try {
+      const res = await fetch('/api/pipeline/seo-pack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, language: 'ar', region: 'Egypt & MENA' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to generate SEO pack');
+      setSeoPack(data.pack);
+      onToast(`Generated live trending hashtags & SEO pack (${data.pack.engine}).`);
+    } catch (err) {
+      onToast(`SEO Pack error: ${(err as Error).message}`);
+    } finally {
+      setSeoLoading(false);
+    }
+  };
+
+  const copyText = (text: string, label: string) => {
+    navigator.clipboard?.writeText(text);
+    onToast(`Copied ${label} to clipboard.`);
+  };
 
   const handleGenerateStoryboard = async () => {
     setLoading(true);
@@ -271,6 +315,72 @@ export const ShortsInspector: React.FC<ShortsInspectorProps> = ({
             Horizontal 16:9 (15m)
           </button>
         </div>
+      </div>
+
+      <div className="divider" />
+
+      <div className="control-group">
+        <div className="control-label">
+          <span>Recent Searched Hashtags & SEO Pack</span>
+          <span className="control-value">{seoPack ? seoPack.engine.toUpperCase() : 'LIVE SEARCH'}</span>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          style={{ width: '100%' }}
+          disabled={seoLoading}
+          onClick={handleGenerateSeoPack}
+        >
+          <Hash size={14} />
+          {seoLoading ? 'Searching Trending Hashtags...' : 'Generate Recent Hashtags & YouTube/TikTok SEO'}
+        </button>
+
+        {seoPack && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+            <div className="scene-item" dir="rtl">
+              <div className="scene-item-head">
+                <span>TIKTOK / REELS / SHORTS HASHTAGS</span>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => copyText(seoPack.verticalShortsReelsTikTok.tiktokHashtags.join(' '), 'TikTok Hashtags')}
+                >
+                  <Copy size={11} /> Copy
+                </button>
+              </div>
+              <div style={{ fontSize: 12, lineHeight: 1.6, color: '#e8c47a' }}>
+                {seoPack.verticalShortsReelsTikTok.tiktokHashtags.join(' ')}
+              </div>
+            </div>
+
+            <div className="scene-item" dir="rtl">
+              <div className="scene-item-head">
+                <span>YOUTUBE 16:9 SEARCH TAGS</span>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => copyText(seoPack.youtubeHorizontal.tags.join(', '), 'YouTube Tags')}
+                >
+                  <Copy size={11} /> Copy
+                </button>
+              </div>
+              <div style={{ fontSize: 12, lineHeight: 1.6 }}>
+                {seoPack.youtubeHorizontal.tags.join(', ')}
+              </div>
+            </div>
+
+            <div className="scene-item" dir="rtl">
+              <div className="scene-item-head">
+                <span>RECENT SEARCHED QUERIES (EGYPT & MENA)</span>
+              </div>
+              <div style={{ fontSize: 11.5, lineHeight: 1.6, opacity: 0.9 }}>
+                {seoPack.recentSearchedQueries.join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

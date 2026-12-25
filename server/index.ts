@@ -42,6 +42,7 @@ import {
 } from './ffmpegEngine.js';
 import {
   generateConnectedPipeline,
+  generateViralSeoPack,
   inspectFinalVideoMp4,
 } from './pipelineEngine.js';
 
@@ -240,6 +241,21 @@ app.post('/api/pipeline/qc-video', async (req, res) => {
     }
     const report = await inspectFinalVideoMp4({ videoUrl, language });
     res.json({ report });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Live Google-Search-Grounded Trending Hashtags & Viral SEO Publishing Pack (YouTube 16:9 + Shorts/Reels/TikTok 9:16)
+app.post('/api/pipeline/seo-pack', async (req, res) => {
+  try {
+    const { topic = 'قصة حمزة وأنس — الصدق بينجّي', language = 'ar', region = 'Egypt & MENA' } = (req.body || {}) as {
+      topic?: string;
+      language?: 'ar' | 'en';
+      region?: string;
+    };
+    const pack = await generateViralSeoPack({ topic, language, region });
+    res.json({ pack });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
