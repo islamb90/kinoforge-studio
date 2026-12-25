@@ -1,0 +1,378 @@
+import cors from 'cors';
+import express from 'express';
+import multer from 'multer';
+import path from 'node:path';
+import type {
+  AspectRatio,
+  AudioMood,
+  CameraMotion,
+  ColorGrade,
+  ProviderId,
+  TimelineClip,
+} from '../src/types/studio.js';
+import { ASPECT_RESOLUTIONS } from '../src/types/studio.js';
+import {
+  dispatchExternalVideoProvider,
+  dispatchHeyGenAvatar,
+  generateShortsStoryboard,
+  listProviders,
+  removeProviderKey,
+  saveProviderKey,
+  synthesizeElevenLabsVoice,
+  testProviderConnection,
+  translateDubScript,
+} from './adapters/providers.js';
+import {
+  RENDERS_DIR,
+  UPLOADS_DIR,
+  buildSrtContent,
+  getFfmpegVersion,
+  getRenderJob,
+  listRenderJobs,
+  renderCinemaClip,
+  renderTimelineServerSide,
+  transcodeCanvasCaptureToMp4,
+} from './ffmpegEngine.js';
+
+const app = express();
+const PORT = Number(process.env.API_PORT || 3001);
+
+app.use(cors());
+app.use(express.json({ limit: '25mb' }));
+app.use('/renders', express.static(RENDERS_DIR));
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
+    const safeBase = path
+      .basename(file.originalname || 'upload', ext)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 40);
+    cb(null, `${Date.now()}-${safeBase}${ext}`);
+  },
+});
+
+const upload = multer({ storage, limits: { fileSize: 250 * 1024 * 1024 } });
+
+app.get('/api/health', async (_req, res) => {
+  const ffmpegVersion = await getFfmpegVersion();
+  res.json({
+    ok: true,
+    service: 'KinoForge Studio Render Server',
+    ffmpeg: ffmpegVersion,
+    renderJobs: listRenderJobs().length,
+  });
+});
+
+// Provider vault endpoints
+app.get('/api/providers', (_req, res) => {
+  res.json({ providers: listProviders() });
+});
+
+app.post('/api/providers/configure', (req, res) => {
+  try {
+    const { id, apiKey } = req.body as { id?: ProviderId; apiKey?: string };
+    if (!id || !apiKey) {
+      res.status(400).json({ error: 'Provider id and apiKey are required.' });
+      return;
+    }
+    const updated = saveProviderKey(id, apiKey);
+    res.json({ provider: updated, providers: listProviders() });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/providers/test', async (req, res) => {
+  const { id } = req.body as { id?: ProviderId };
+  if (!id) {
+    res.status(400).json({ error: 'Provider id is required.' });
+    return;
+  }
+  const result = await testProviderConnection(id);
+  res.json(result);
+});
+
+app.delete('/api/providers/:id', (req, res) => {
+  removeProviderKey(req.params.id as ProviderId);
+  res.json({ providers: listProviders() });
+});
+
+// Avatar cloud/local MP4 generation
+app.post('/api/generate/avatar', async (req, res) => {
+  try {
+    const {
+      presenterName = 'Daniel Mercer',
+      presenterUrl = '/assets/avatar-host.jpg',
+      script = 'Welcome to KinoForge Studio.',
+      duration = 6,
+      aspectRatio = '16:9',
+      quality = 'hd',
+    } = req.body as {
+      presenterName?: string;
+      presenterUrl?: string;
+      script?: string;
+      duration?: number;
+      aspectRatio?: AspectRatio;
+      quality?: 'hd' | 'fhd';
+    };
+
+    const heygen = await dispatchHeyGenAvatar({ script });
+    const spec = ASPECT_RESOLUTIONS[aspectRatio]?.[quality] ?? ASPECT_RESOLUTIONS['16:9'].hd;
+    const job = await renderCinemaClip({
+      title: `Avatar · ${presenterName}`,
+      assetUrl: presenterUrl,
+      cameraMotion: 'dolly-in',
+      colorGrade: 'portra-warm',
+      duration: Math.min(15, Math.max(3, Number(duration) || 6)),
+      width: spec.width,
+      height: spec.height,
+      fps: 24,
+      audioMood: 'warm-documentary',
+      captionOverlay: script.slice(0, 68),
+      letterbox: false,
+    });
+    job.logs.unshift(heygen.message);
+    res.json({ job, providerNote: heygen.message, externalJobId: heygen.externalJobId });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Asset uploads (images, video B-roll, voiceover audio)
+app.post('/api/upload', upload.single('file'), (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'No file provided.' });
+    return;
+  }
+  res.json({
+    url: `/uploads/${req.file.filename}`,
+    originalName: req.file.originalname,
+    mimeType: req.file.mimetype,
+    sizeBytes: req.file.size,
+  });
+});
+
+// 1. Cinema AI shot generation (BYOK router + instant local FFmpeg H.264 clip)
+app.post('/api/generate/cinema', async (req, res) => {
+  try {
+    const {
+      prompt = 'Cinematic volcanic dunes at golden hour',
+      provider = 'local-ffmpeg',
+      aspectRatio = '16:9',
+      cameraMotion = 'dolly-in',
+      colorGrade = 'kodak-2383',
+      duration = 5,
+      fps = 24,
+      assetUrl = '/assets/movie-mars-citadel.jpg',
+      audioMood = 'zimmer-braam',
+      quality = 'hd',
+      letterbox = true,
+    } = req.body as {
+      prompt?: string;
+      provider?: ProviderId;
+      aspectRatio?: AspectRatio;
+      cameraMotion?: CameraMotion;
+      colorGrade?: ColorGrade;
+      duration?: number;
+      fps?: number;
+      assetUrl?: string;
+      audioMood?: AudioMood;
+      quality?: 'hd' | 'fhd';
+      letterbox?: boolean;
+    };
+
+    const spec = ASPECT_RESOLUTIONS[aspectRatio]?.[quality] ?? ASPECT_RESOLUTIONS['16:9'].hd;
+    const providerDispatch = await dispatchExternalVideoProvider({
+      provider,
+      prompt,
+      aspectRatio,
+      duration,
+      rendersDir: RENDERS_DIR,
+    });
+
+    const job = await renderCinemaClip({
+      title: prompt.slice(0, 46),
+      assetUrl,
+      cameraMotion,
+      colorGrade,
+      duration: Math.min(15, Math.max(2, Number(duration) || 5)),
+      width: spec.width,
+      height: spec.height,
+      fps: Number(fps) || 24,
+      audioMood,
+      letterbox,
+    });
+
+    job.logs.unshift(providerDispatch.message);
+
+    res.json({
+      job,
+      providerNote: providerDispatch.message,
+      externalJobId: providerDispatch.externalJobId,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// 2. Shorts & Faceless script + storyboard generator
+app.post('/api/generate/shorts', async (req, res) => {
+  try {
+    const { topic, tone = 'viral-hook', sceneCount = 4 } = req.body as {
+      topic?: string;
+      tone?: 'documentary' | 'viral-hook' | 'luxury-editorial' | 'tech-explainer';
+      sceneCount?: number;
+    };
+
+    const result = generateShortsStoryboard({
+      topic: topic || 'Why 24fps Cinema Still Feels Magical',
+      tone,
+      sceneCount,
+    });
+
+    const combinedNarration = result.scenes.map((s) => s.narration).join(' ');
+    const voiceFile = `voice-${Date.now()}.mp3`;
+    const voiceResult = await synthesizeElevenLabsVoice(
+      combinedNarration,
+      undefined,
+      path.join(RENDERS_DIR, voiceFile),
+    );
+
+    res.json({
+      ...result,
+      voiceUrl: voiceResult.audioPath ? `/renders/${voiceFile}` : undefined,
+      voiceProvider: voiceResult.usedProvider,
+      voiceNote: voiceResult.note,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// 3. Avatar & Dubbing translation + voiceover endpoint
+app.post('/api/generate/dub', async (req, res) => {
+  try {
+    const { script = '', targetLanguage = 'es-ES', voiceId } = req.body as {
+      script?: string;
+      targetLanguage?: string;
+      voiceId?: string;
+    };
+
+    const dubbedScript = translateDubScript(script, targetLanguage);
+    const voiceFile = `dub-${Date.now()}.mp3`;
+    const voiceResult = await synthesizeElevenLabsVoice(
+      dubbedScript,
+      voiceId,
+      path.join(RENDERS_DIR, voiceFile),
+    );
+
+    res.json({
+      targetLanguage,
+      dubbedScript,
+      voiceUrl: voiceResult.audioPath ? `/renders/${voiceFile}` : undefined,
+      voiceProvider: voiceResult.usedProvider,
+      voiceNote: voiceResult.note,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// 4. Master Export: Browser Canvas WebM -> FFmpeg H.264 MP4
+app.post('/api/render/transcode', upload.single('video'), async (req, res) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'No canvas capture video uploaded.' });
+      return;
+    }
+
+    const title = String(req.body.title || 'KinoForge Master Cut');
+    const width = Number(req.body.width || 1280);
+    const height = Number(req.body.height || 720);
+    const fps = Number(req.body.fps || 30);
+    const durationSec = Number(req.body.durationSec || 6);
+    const audioMood = (req.body.audioMood as AudioMood) || 'zimmer-braam';
+
+    const job = await transcodeCanvasCaptureToMp4({
+      inputPath: req.file.path,
+      title,
+      width,
+      height,
+      fps,
+      durationSec,
+      audioMood,
+    });
+
+    res.json({ job });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// 5. Server-side pure FFmpeg Timeline render (works headlessly too)
+app.post('/api/render/timeline', async (req, res) => {
+  try {
+    const {
+      title = 'Timeline Master Cut',
+      clips = [],
+      aspectRatio = '16:9',
+      quality = 'hd',
+      fps = 24,
+      audioMood = 'zimmer-braam',
+      letterbox = false,
+    } = req.body as {
+      title?: string;
+      clips?: TimelineClip[];
+      aspectRatio?: AspectRatio;
+      quality?: 'hd' | 'fhd';
+      fps?: number;
+      audioMood?: AudioMood;
+      letterbox?: boolean;
+    };
+
+    const spec = ASPECT_RESOLUTIONS[aspectRatio]?.[quality] ?? ASPECT_RESOLUTIONS['16:9'].hd;
+    const job = await renderTimelineServerSide({
+      title,
+      clips,
+      width: spec.width,
+      height: spec.height,
+      fps,
+      audioMood,
+      letterbox,
+    });
+
+    res.json({ job });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// 6. Export SRT subtitles
+app.post('/api/export/srt', (req, res) => {
+  const { clips = [] } = req.body as { clips?: TimelineClip[] };
+  const srt = buildSrtContent(clips);
+  res.setHeader('Content-Type', 'application/x-subrip; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="kinoforge-subtitles.srt"');
+  res.send(srt);
+});
+
+// Render jobs inspection
+app.get('/api/render/jobs', (_req, res) => {
+  res.json({ jobs: listRenderJobs() });
+});
+
+app.get('/api/render/jobs/:id', (req, res) => {
+  const job = getRenderJob(req.params.id);
+  if (!job) {
+    res.status(404).json({ error: 'Render job not found.' });
+    return;
+  }
+  res.json({ job });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[KinoForge API] Listening on http://127.0.0.1:${PORT}`);
+});

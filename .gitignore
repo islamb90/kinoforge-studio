@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-ssr
+*.local
+server/.kinoforge-vault.json
+server/renders/*
+!server/renders/.gitkeep
+server/uploads/*
+!server/uploads/.gitkeep
