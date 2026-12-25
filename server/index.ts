@@ -104,14 +104,14 @@ app.post('/api/pipeline/generate', async (req, res) => {
   }
 });
 
-// 100% Free Real-Motion 3D WebGL/GLSL Cinema Movie Renderer (Zero Paid APIs, Zero Static Stills)
+// 100% Free Real-Motion Three.js PBR + UnrealBloomPass 3D Cinema Movie Renderer (Zero Paid APIs, Zero Static Stills)
 app.post('/api/generate/free-3d-movie', (_req, res) => {
   const id = `free3d-${Date.now()}`;
   const outFilename = `${id}.mp4`;
   const outPath = path.join(RENDERS_DIR, outFilename);
   const job = {
     id,
-    title: 'HORIZON ZERO — 3D WebGL CinemaScope (Free)',
+    title: 'HORIZON ZERO — Ultimate 3D PBR + Bloom CinemaScope (Free)',
     status: 'rendering' as const,
     progress: 12,
     format: 'mp4' as const,
@@ -120,12 +120,12 @@ app.post('/api/generate/free-3d-movie', (_req, res) => {
     fps: 24,
     engine: 'ffmpeg-cinema' as const,
     durationSec: 16,
-    logs: ['Launching 4-way parallel 3D WebGL/GLSL raymarched renderer (0% static stills)...'],
+    logs: ['Launching 4-way parallel Three.js PBR + UnrealBloomPass renderer (0% static stills)...'],
     createdAt: new Date().toISOString(),
   };
   registerRenderJob(job);
 
-  const scriptPath = path.resolve(process.cwd(), 'server', 'webgl3d', 'renderMovie.py');
+  const scriptPath = path.resolve(process.cwd(), 'server', 'webgl3d', 'renderUltimateMovie.py');
   import('node:child_process').then(({ spawn }) => {
     const proc = spawn('python3', [scriptPath, outPath]);
     proc.stdout.on('data', (chunk: Buffer) => {
