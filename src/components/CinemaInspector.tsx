@@ -1,13 +1,12 @@
-import { Clapperboard, Film, Play, Plus, Sparkles, Upload } from 'lucide-react';
+import { Clapperboard, Cpu, Film, KeyRound, Play, Plus, Sparkles, Upload } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import { MOVIE_TRAILER_PRESETS, type MovieTrailerPreset } from '../engine/moviePresets';
 import type {
   AspectRatio,
-  AtmosphereFx,
   AudioMood,
   CameraMotion,
-  CameraRig,
   ClipTransition,
+  CloudVideoModel,
   ColorGrade,
   ProviderId,
   ProviderInfo,
@@ -19,23 +18,31 @@ const STUDIO_STILLS = [
   { url: '/assets/movie-cyber-chase.jpg', label: 'Tunnel Interceptor' },
   { url: '/assets/movie-samurai-snow.jpg', label: 'Samurai Snowfall' },
   { url: '/assets/movie-ocean-storm.jpg', label: 'North Atlantic Gale' },
-  { url: '/assets/cinema-desert.jpg', label: 'Volcanic Dunes 65mm' },
-  { url: '/assets/cinema-pavilion.jpg', label: 'Alpine Glass Pavilion' },
 ];
 
 const PROMPT_PRESETS = [
-  'Colossal brutalist monolith rising from Mars dust storm, hovering recon craft casting volumetric amber searchlights, 70mm IMAX',
-  'Matte-black futuristic interceptor drifting through rain-drenched concrete highway tunnel at night, glowing sparks, Roger Deakins lighting',
-  'Lone dark-armored samurai standing beneath snowy cedars at twilight carrying a glowing lantern, slow 65mm anamorphic dolly-in',
-  'Weathered steel research vessel pitching over a towering North Atlantic storm wave under lightning and sea spray, 65mm film',
+  'Matte-black futuristic interceptor sports car drifting aggressively through a rain-drenched concrete highway tunnel at night, glowing amber taillight streaks, flying sparks, dynamic tracking camera, 65mm anamorphic film',
+  'Lone armored samurai walking steadily forward through falling snow in an ancient twilight cedar forest, warm lantern swaying in hand, snowflakes blowing across the lens, 65mm anamorphic cinematography',
+  'Colossal dark monolith rising out of swirling Martian dust storms while a sleek reconnaissance craft flies past casting volumetric golden searchlights through the fog, 70mm IMAX tracking shot',
+  'Weathered steel ship pitching violently over a massive dark North Atlantic wave under lightning and crashing sea spray, handheld action camera, Christopher Nolan film grain',
 ];
+
+export type CloudVideoModelWithStatus = CloudVideoModel & { configured: boolean };
 
 interface CinemaInspectorProps {
   aspectRatio: AspectRatio;
   audioMood: AudioMood;
   providers: ProviderInfo[];
+  cloudModels: CloudVideoModelWithStatus[];
   onAddClip: (clip: Omit<TimelineClip, 'id' | 'startTime'>) => void;
   onLoadMoviePreset: (preset: MovieTrailerPreset) => void;
+  onGenerateCloudVideo: (payload: {
+    modelId: string;
+    prompt: string;
+    duration: number;
+    assetUrl?: string;
+  }) => Promise<void>;
+  onOpenProviders: () => void;
   onRenderCinemaShot: (payload: {
     prompt: string;
     provider: ProviderId;
@@ -48,35 +55,34 @@ interface CinemaInspectorProps {
   }) => Promise<void>;
   isBusy: boolean;
   onUploadFile: (file: File) => Promise<string | null>;
+  onUploadVideoClip: (file: File) => Promise<void>;
 }
 
 export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
-  providers,
+  cloudModels,
   onAddClip,
   onLoadMoviePreset,
-  onRenderCinemaShot,
+  onGenerateCloudVideo,
+  onOpenProviders,
   isBusy,
   onUploadFile,
+  onUploadVideoClip,
 }) => {
+  const [modelId, setModelId] = useState<string>('fal-kling-21-t2v');
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0]);
-  const [provider, setProvider] = useState<ProviderId>('local-ffmpeg');
-  const [assetUrl, setAssetUrl] = useState('/assets/movie-mars-citadel.jpg');
-  const [cameraMotion, setCameraMotion] = useState<CameraMotion>('dolly-in');
-  const [cameraRig, setCameraRig] = useState<CameraRig>('steadicam');
-  const [atmosphereFx, setAtmosphereFx] = useState<AtmosphereFx>('volumetric-dust');
-  const [colorGrade, setColorGrade] = useState<ColorGrade>('dune-amber');
+  const [assetUrl, setAssetUrl] = useState('/assets/movie-cyber-chase.jpg');
+  const [colorGrade, setColorGrade] = useState<ColorGrade>('kodak-2383');
   const [transition, setTransition] = useState<ClipTransition>('light-leak');
-  const [anamorphicFlare, setAnamorphicFlare] = useState(true);
-  const [rackFocus, setRackFocus] = useState(true);
-  const [duration, setDuration] = useState(4.5);
-  const [fps, setFps] = useState(24);
-  const [filmGrain, setFilmGrain] = useState(0.28);
+  const [duration, setDuration] = useState(5);
   const [customUploads, setCustomUploads] = useState<Array<{ url: string; label: string }>>([]);
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  const videoProviders = providers.filter((p) => p.category === 'engine' || p.category === 'video');
+  const imageFileRef = useRef<HTMLInputElement>(null);
+  const videoFileRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const selectedModel = cloudModels.find((m) => m.id === modelId) ?? cloudModels[0];
+  const anyCloudReady = cloudModels.some((m) => m.configured);
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const uploadedUrl = await onUploadFile(file);
@@ -87,36 +93,23 @@ export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
     e.target.value = '';
   };
 
-  const handleAddToTimeline = () => {
-    onAddClip({
-      name: prompt.slice(0, 26) || 'Cinema Shot',
-      track: 'video',
-      sourceType: 'cinema',
-      duration,
-      assetUrl,
-      prompt,
-      provider,
-      cameraMotion,
-      cameraRig,
-      atmosphereFx,
-      anamorphicFlare,
-      rackFocus,
-      colorGrade,
-      transition,
-      filmGrain,
-    });
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await onUploadVideoClip(file);
+    e.target.value = '';
   };
 
-  const handleGenerateShot = async () => {
-    await onRenderCinemaShot({
+  const handleGenerateRealVideo = async () => {
+    if (selectedModel && !selectedModel.configured) {
+      onOpenProviders();
+      return;
+    }
+    await onGenerateCloudVideo({
+      modelId: selectedModel?.id ?? modelId,
       prompt,
-      provider,
-      cameraMotion,
-      colorGrade,
       duration,
-      assetUrl,
-      fps,
-      letterbox: true,
+      assetUrl: selectedModel?.mode === 'image-to-video' ? assetUrl : undefined,
     });
   };
 
@@ -124,62 +117,44 @@ export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
 
   return (
     <div className="pane-body">
-      {/* Hollywood One-Click Movie Trailer Presets */}
+      {/* Real Generative GPU Video Section (fal.ai / Replicate) */}
       <div className="control-group">
-        <div className="control-label">
-          <span>Movie Trailer Sequences</span>
-          <span className="control-value">2.39:1 SCOPE</span>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {MOVIE_TRAILER_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              id={`btn-preset-${preset.id}`}
-              type="button"
-              className="scene-item"
-              style={{
-                cursor: 'pointer',
-                textAlign: 'left',
-                transition: 'border-color 140ms ease, background 140ms ease',
-              }}
-              onClick={() => onLoadMoviePreset(preset)}
-            >
-              <div className="scene-item-head">
-                <span>{preset.title}</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Play size={10} /> {preset.genre}
-                </span>
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{preset.subtitle}</div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="divider" />
-
-      <div className="control-group">
-        <label className="control-label" htmlFor="cinema-provider">
-          <span>Generation Engine</span>
-          <span className="control-value">{provider === 'local-ffmpeg' ? 'ZERO-KEY READY' : 'BYOK ROUTER'}</span>
+        <label className="control-label" htmlFor="cloud-video-model">
+          <span>Real AI Video Model (GPU)</span>
+          <span
+            className="control-value"
+            style={{ color: selectedModel?.configured ? 'var(--status-ready)' : 'var(--accent-amber)' }}
+          >
+            {selectedModel?.configured ? '● GPU READY' : '○ KEY NEEDED'}
+          </span>
         </label>
         <select
-          id="cinema-provider"
+          id="cloud-video-model"
           className="field-select"
-          value={provider}
-          onChange={(e) => setProvider(e.target.value as ProviderId)}
+          value={modelId}
+          onChange={(e) => setModelId(e.target.value)}
         >
-          {videoProviders.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} {p.configured ? '● Ready' : '○ Local Fallback'}
-            </option>
-          ))}
+          {cloudModels.length === 0 ? (
+            <option value="fal-kling-21-t2v">Kling 2.1 Master T2V (via fal.ai)</option>
+          ) : (
+            cloudModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} {m.configured ? '● Ready' : '○ Connect Key'}
+              </option>
+            ))
+          )}
         </select>
+        {selectedModel && (
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+            {selectedModel.tagline}
+            {selectedModel.supportsAudio ? ' · Native AI Audio' : ''}
+          </div>
+        )}
       </div>
 
       <div className="control-group">
         <label className="control-label" htmlFor="cinema-prompt">
-          <span>Director Shot Prompt</span>
+          <span>Scene Action & Camera Prompt</span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -189,35 +164,106 @@ export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
               setPrompt(PROMPT_PRESETS[nextIdx]);
             }}
           >
-            Cycle Idea
+            Cycle Prompt
           </button>
         </label>
         <textarea
           id="cinema-prompt"
           className="field-textarea"
+          style={{ minHeight: 88 }}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Describe lighting, lens focal length, camera move, and weather..."
+          placeholder="Describe real physical motion: subject action, camera tracking move, weather, lighting..."
         />
       </div>
 
       <div className="control-group">
+        <label className="control-label" htmlFor="cinema-duration">
+          <span>Clip Duration</span>
+          <span className="control-value">{duration}s</span>
+        </label>
+        <input
+          id="cinema-duration"
+          type="range"
+          className="field-range"
+          min={4}
+          max={10}
+          step={1}
+          value={duration}
+          onChange={(e) => setDuration(Number(e.target.value))}
+        />
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <button
+          id="btn-generate-cloud-video"
+          type="button"
+          className="btn btn-primary"
+          disabled={isBusy}
+          onClick={handleGenerateRealVideo}
+        >
+          {selectedModel?.configured ? <Sparkles size={14} /> : <KeyRound size={14} />}
+          {selectedModel?.configured
+            ? isBusy
+              ? 'Generating Real Video on GPU...'
+              : `Generate Real AI Video (${selectedModel.name.split(' (')[0]})`
+            : 'Connect fal.ai / Replicate Key for Real AI Video'}
+        </button>
+
+        <button
+          id="btn-import-real-mp4"
+          type="button"
+          className="btn"
+          onClick={() => videoFileRef.current?.click()}
+        >
+          <Upload size={14} />
+          Import Real MP4 / WebM Clip to Timeline
+        </button>
+        <input
+          ref={videoFileRef}
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime"
+          style={{ display: 'none' }}
+          onChange={handleVideoUpload}
+        />
+      </div>
+
+      {!anyCloudReady && (
+        <div
+          className="job-card"
+          style={{ padding: 10, borderColor: 'rgba(229, 154, 60, 0.35)', background: 'rgba(229, 154, 60, 0.06)' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 11.5, color: 'var(--accent-amber)' }}>
+            <Cpu size={13} /> 1 Key Unlocks Veo 3, Kling 2.1, Luma Ray 2 & Wan 2.1
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            Real moving AI video runs on cloud GPUs (no fake still-image fallback). Save a{' '}
+            <strong>FAL_KEY</strong> or <strong>REPLICATE_API_TOKEN</strong> in{' '}
+            <strong>Providers</strong>, or import your own MP4 footage above.
+          </div>
+        </div>
+      )}
+
+      <div className="divider" />
+
+      {/* Reference Keyframe for Image-to-Video (Kling 2.1 I2V) */}
+      <div className="control-group">
         <div className="control-label">
-          <span>65mm Movie Keyframe</span>
+          <span>Keyframe (for Kling 2.1 Image-to-Video)</span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             style={{ padding: '2px 6px', fontSize: 10.5 }}
-            onClick={() => fileRef.current?.click()}
+            onClick={() => imageFileRef.current?.click()}
           >
             <Upload size={11} /> Upload
           </button>
           <input
-            ref={fileRef}
+            ref={imageFileRef}
             type="file"
             accept="image/*"
             style={{ display: 'none' }}
-            onChange={handleFileChange}
+            onChange={handleImageUpload}
           />
         </div>
         <div className="asset-grid">
@@ -235,91 +281,17 @@ export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
         </div>
       </div>
 
+      {/* Color Grading & Post-FX applied on top of real video clips */}
       <div className="control-group">
-        <span className="control-label">Camera Choreography</span>
+        <span className="control-label">Film LUT (Applied Live to Video)</span>
         <div className="option-grid cols-3">
           {(
             [
-              ['dolly-in', 'Dolly In'],
-              ['dolly-out', 'Pull Back'],
-              ['vertigo-zoom', 'Vertigo'],
-              ['pan-left', 'Track L'],
-              ['pan-right', 'Track R'],
-              ['crane-up', 'Crane Rise'],
-              ['orbit-drift', 'Orbit'],
-              ['whip-pan', 'Whip Pan'],
-              ['static', 'Locked'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`option-chip ${cameraMotion === id ? 'active' : ''}`}
-              onClick={() => setCameraMotion(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="control-group">
-        <span className="control-label">Camera Rig Physics</span>
-        <div className="option-grid">
-          {(
-            [
-              ['steadicam', 'Steadicam Float'],
-              ['handheld-35mm', 'Handheld 35mm'],
-              ['action-shake', 'Action Impact'],
-              ['tripod', 'Locked Tripod'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`option-chip ${cameraRig === id ? 'active' : ''}`}
-              onClick={() => setCameraRig(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="control-group">
-        <span className="control-label">Atmospheric Weather & Particle FX</span>
-        <div className="option-grid cols-3">
-          {(
-            [
-              ['volumetric-dust', 'Gold Dust'],
-              ['cinema-rain', 'Storm Rain'],
-              ['fire-embers', 'Fire Embers'],
-              ['heavy-snow', 'Heavy Snow'],
-              ['none', 'Clean Air'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`option-chip ${atmosphereFx === id ? 'active' : ''}`}
-              onClick={() => setAtmosphereFx(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="control-group">
-        <span className="control-label">Director Film LUT</span>
-        <div className="option-grid cols-3">
-          {(
-            [
-              ['dune-amber', 'Dune Amber'],
+              ['clean-rec709', 'Original'],
               ['kodak-2383', 'Kodak 2383'],
+              ['dune-amber', 'Dune Amber'],
               ['bleach-bypass', 'Bleach Bypass'],
               ['teal-tungsten', 'Teal Tungsten'],
-              ['portra-warm', 'Portra Warm'],
               ['noir-silver', 'Silver Noir'],
             ] as const
           ).map(([id, label]) => (
@@ -358,103 +330,63 @@ export const CinemaInspector: React.FC<CinemaInspectorProps> = ({
         </div>
       </div>
 
-      <div className="control-row">
-        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={anamorphicFlare}
-            onChange={(e) => setAnamorphicFlare(e.target.checked)}
-          />
-          Anamorphic Flare
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={rackFocus}
-            onChange={(e) => setRackFocus(e.target.checked)}
-          />
-          Opening Rack Focus
-        </label>
-      </div>
+      <div className="divider" />
 
-      <div className="control-row">
-        <div className="control-group">
-          <label className="control-label" htmlFor="cinema-duration">
-            <span>Duration</span>
-            <span className="control-value">{duration}s</span>
-          </label>
-          <input
-            id="cinema-duration"
-            type="range"
-            className="field-range"
-            min={2}
-            max={12}
-            step={0.5}
-            value={duration}
-            onChange={(e) => setDuration(Number(e.target.value))}
-          />
-        </div>
-        <div className="control-group">
-          <label className="control-label" htmlFor="cinema-grain">
-            <span>65mm Grain</span>
-            <span className="control-value">{Math.round(filmGrain * 100)}%</span>
-          </label>
-          <input
-            id="cinema-grain"
-            type="range"
-            className="field-range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={filmGrain}
-            onChange={(e) => setFilmGrain(Number(e.target.value))}
-          />
-        </div>
-      </div>
-
+      {/* Storyboard Templates */}
       <div className="control-group">
-        <span className="control-label">Frame Rate</span>
-        <div className="option-grid cols-3">
-          {[24, 30, 60].map((rate) => (
+        <div className="control-label">
+          <span>Storyboard Templates</span>
+          <span className="control-value">2.39:1 SCOPE</span>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {MOVIE_TRAILER_PRESETS.map((preset) => (
             <button
-              key={rate}
+              key={preset.id}
+              id={`btn-preset-${preset.id}`}
               type="button"
-              className={`option-chip ${fps === rate ? 'active' : ''}`}
-              onClick={() => setFps(rate)}
+              className="scene-item"
+              style={{ cursor: 'pointer', textAlign: 'left' }}
+              onClick={() => onLoadMoviePreset(preset)}
             >
-              {rate} fps
+              <div className="scene-item-head">
+                <span>{preset.title}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Play size={10} /> {preset.genre}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{preset.subtitle}</div>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="divider" />
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <button
-          id="btn-render-cinema-shot"
-          type="button"
-          className="btn btn-primary"
-          disabled={isBusy}
-          onClick={handleGenerateShot}
-        >
-          <Sparkles size={14} />
-          {isBusy ? 'Mastering 2.39:1 MP4...' : 'Render CinemaScope H.264 Shot'}
-        </button>
-        <button
-          id="btn-add-cinema-timeline"
-          type="button"
-          className="btn"
-          onClick={handleAddToTimeline}
-        >
-          <Plus size={14} />
-          Append Movie Shot to Timeline
-        </button>
-      </div>
+      <button
+        id="btn-add-cinema-timeline"
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={() =>
+          onAddClip({
+            name: prompt.slice(0, 26) || 'Storyboard Frame',
+            track: 'video',
+            sourceType: 'cinema',
+            duration,
+            assetUrl,
+            prompt,
+            cameraMotion: 'dolly-in',
+            cameraRig: 'steadicam',
+            atmosphereFx: 'cinema-rain',
+            colorGrade,
+            transition,
+            filmGrain: 0.22,
+          })
+        }
+      >
+        <Plus size={13} /> Add Storyboard Animatic Frame
+      </button>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 11 }}>
         <Film size={12} />
-        <span>Includes weather physics, rack focus, anamorphic lens flare, and 2.39:1 CinemaScope delivery.</span>
+        <span>Real cloud AI videos and uploaded MP4s play live on the timeline and stitch natively in FFmpeg.</span>
       </div>
     </div>
   );

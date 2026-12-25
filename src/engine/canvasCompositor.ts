@@ -15,6 +15,7 @@ import {
 } from './cinemaFx';
 
 const imageCache = new Map<string, HTMLImageElement>();
+const videoCache = new Map<string, HTMLVideoElement>();
 
 export function preloadStudioImages(urls: string[]): void {
   for (const url of urls) {
@@ -36,6 +37,71 @@ export function getCachedImage(url?: string): HTMLImageElement | null {
     imageCache.set(url, img);
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function getCachedVideo(url?: string): HTMLVideoElement | null {
+  if (!url) return null;
+  let vid = videoCache.get(url);
+  if (!vid) {
+    vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.src = url;
+    vid.playsInline = true;
+    vid.loop = true;
+    vid.muted = true;
+    vid.preload = 'auto';
+    vid.load();
+    videoCache.set(url, vid);
+  }
+  return vid;
+}
+
+/**
+ * Keeps HTML5 <video> elements synchronized with the timeline playhead during playback and scrubbing.
+ */
+export function syncTimelineVideos(
+  clips: TimelineClip[],
+  timeSec: number,
+  isPlaying: boolean,
+  muted: boolean,
+): void {
+  const videoClips = clips.filter((c) => c.track === 'video' && c.videoUrl);
+  const activeClip = videoClips.find(
+    (c) => timeSec >= c.startTime && timeSec < c.startTime + c.duration,
+  );
+
+  for (const [url, vid] of videoCache.entries()) {
+    const isActive = activeClip?.videoUrl === url;
+    if (!isActive) {
+      if (!vid.paused) vid.pause();
+      vid.muted = true;
+      continue;
+    }
+
+    const localTime = Math.max(0, timeSec - activeClip!.startTime);
+    const targetTime =
+      vid.duration && Number.isFinite(vid.duration) && vid.duration > 0
+        ? localTime % vid.duration
+        : localTime;
+
+    vid.muted = muted;
+    if (isPlaying) {
+      if (Math.abs(vid.currentTime - targetTime) > 0.35 && vid.readyState >= 1) {
+        vid.currentTime = targetTime;
+      }
+      if (vid.paused && vid.readyState >= 2) {
+        void vid.play().catch(() => {
+          vid.muted = true;
+          void vid.play().catch(() => {});
+        });
+      }
+    } else {
+      if (!vid.paused) vid.pause();
+      if (Math.abs(vid.currentTime - targetTime) > 0.05 && vid.readyState >= 1) {
+        vid.currentTime = targetTime;
+      }
+    }
+  }
 }
 
 function easeValue(t: number, mode: MotionConfig['easing'] = 'expo-out'): number {
@@ -609,6 +675,47 @@ export function renderStudioFrame(
     drawMotionTemplate(ctx, width, height, localTime, activeClip.duration, activeClip.motionConfig);
   } else if (activeClip.sourceType === 'avatar' && activeClip.avatarConfig) {
     drawAvatarScene(ctx, width, height, localTime, activeClip.duration, activeClip);
+  } else if (activeClip.videoUrl) {
+    const vid = getCachedVideo(activeClip.videoUrl);
+    if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+      const vidRatio = vid.videoWidth / vid.videoHeight;
+      const canvasRatio = width / height;
+      let drawW = width;
+      let drawH = height;
+      if (vidRatio > canvasRatio) {
+        drawH = height;
+        drawW = height * vidRatio;
+      } else {
+        drawW = width;
+        drawH = width / vidRatio;
+      }
+      ctx.save();
+      ctx.filter = applyColorGradeFilter(activeClip.colorGrade ?? 'clean-rec709');
+      ctx.drawImage(vid, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+      ctx.restore();
+    } else {
+      const fallbackImg = getCachedImage(activeClip.assetUrl || '/assets/movie-mars-citadel.jpg');
+      if (fallbackImg) {
+        drawCoverImageWithMotion(
+          ctx,
+          fallbackImg,
+          width,
+          height,
+          progress,
+          activeClip.cameraMotion ?? 'static',
+          activeClip.colorGrade ?? 'clean-rec709',
+          'tripod',
+          timeSec,
+          false,
+        );
+      }
+    }
+    if (activeClip.atmosphereFx && activeClip.atmosphereFx !== 'none') {
+      drawAtmosphereParticles(ctx, width, height, timeSec, activeClip.atmosphereFx);
+    }
+    if (activeClip.anamorphicFlare) {
+      drawAnamorphicFlare(ctx, width, height, progress, true);
+    }
   } else {
     const img = getCachedImage(activeClip.assetUrl || '/assets/cinema-desert.jpg');
     if (img) {

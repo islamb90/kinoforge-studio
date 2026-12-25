@@ -21,6 +21,10 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const jobs = new Map<string, RenderJob>();
 
+export function registerRenderJob(job: RenderJob): void {
+  jobs.set(job.id, job);
+}
+
 export function listRenderJobs(): RenderJob[] {
   return Array.from(jobs.values()).sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -40,7 +44,7 @@ export async function getFfmpegVersion(): Promise<string> {
   }
 }
 
-function resolveAssetPath(assetUrl?: string): string {
+export function resolveAssetPath(assetUrl?: string): string {
   const fallback = path.join(PUBLIC_DIR, 'assets', 'cinema-desert.jpg');
   if (!assetUrl) return fallback;
 
@@ -57,6 +61,19 @@ function resolveAssetPath(assetUrl?: string): string {
     if (fs.existsSync(candidate)) return candidate;
   }
   return fallback;
+}
+
+function resolveRealVideoPath(videoUrl?: string): string | null {
+  if (!videoUrl) return null;
+  if (videoUrl.startsWith('/renders/')) {
+    const p = path.join(RENDERS_DIR, path.basename(videoUrl));
+    if (fs.existsSync(p)) return p;
+  }
+  if (videoUrl.startsWith('/uploads/')) {
+    const p = path.join(UPLOADS_DIR, path.basename(videoUrl));
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 }
 
 function colorGradeFilter(grade: ColorGrade = 'kodak-2383'): string {
@@ -514,12 +531,25 @@ export async function renderTimelineServerSide(params: {
         continue;
       }
 
-      const srcImg = resolveAssetPath(clip.assetUrl || clip.avatarConfig?.presenterUrl);
-      const scaleCover = `scale=${params.width * 2}:${params.height * 2}:force_original_aspect_ratio=increase,crop=${params.width * 2}:${params.height * 2}`;
-      const zp = zoompanExpr(clip.cameraMotion ?? 'dolly-in', frames, params.width, params.height, params.fps);
+      const realVideoPath = resolveRealVideoPath(clip.videoUrl);
       const grade = colorGradeFilter(clip.colorGrade ?? 'kodak-2383');
+      const vfParts: string[] = [];
 
-      const vfParts = [scaleCover, zp, grade, 'noise=alls=6:allf=t+u'];
+      if (realVideoPath) {
+        // Real moving AI/uploaded MP4 video ingestion: scale, crop, fps normalize, color grade
+        vfParts.push(
+          `scale=${params.width}:${params.height}:force_original_aspect_ratio=increase`,
+          `crop=${params.width}:${params.height}`,
+          `fps=${params.fps}`,
+          grade,
+        );
+      } else {
+        const srcImg = resolveAssetPath(clip.assetUrl || clip.avatarConfig?.presenterUrl);
+        const scaleCover = `scale=${params.width * 2}:${params.height * 2}:force_original_aspect_ratio=increase,crop=${params.width * 2}:${params.height * 2}`;
+        const zp = zoompanExpr(clip.cameraMotion ?? 'dolly-in', frames, params.width, params.height, params.fps);
+        vfParts.push(scaleCover, zp, grade, 'noise=alls=6:allf=t+u');
+        void srcImg;
+      }
 
       if (params.letterbox && params.width > params.height) {
         const barH = Math.round(params.height * 0.115);
@@ -550,12 +580,12 @@ export async function renderTimelineServerSide(params: {
 
       vfParts.push('format=yuv420p');
 
+      const segInputArgs = realVideoPath
+        ? ['-y', '-stream_loop', '-1', '-i', realVideoPath]
+        : ['-y', '-loop', '1', '-i', resolveAssetPath(clip.assetUrl || clip.avatarConfig?.presenterUrl)];
+
       await execFileAsync('ffmpeg', [
-        '-y',
-        '-loop',
-        '1',
-        '-i',
-        srcImg,
+        ...segInputArgs,
         '-vf',
         vfParts.join(','),
         '-t',

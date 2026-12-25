@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AvatarInspector } from './components/AvatarInspector';
-import { CinemaInspector } from './components/CinemaInspector';
+import { CinemaInspector, type CloudVideoModelWithStatus } from './components/CinemaInspector';
 import { ExportModal } from './components/ExportModal';
 import { MotionInspector } from './components/MotionInspector';
 import { ProvidersModal } from './components/ProvidersModal';
@@ -27,8 +27,10 @@ import { TimelineDock } from './components/TimelineDock';
 import {
   StudioAudioBed,
   formatTimecode,
+  getCachedVideo,
   preloadStudioImages,
   renderStudioFrame,
+  syncTimelineVideos,
 } from './engine/canvasCompositor';
 import { MOVIE_TRAILER_PRESETS, type MovieTrailerPreset } from './engine/moviePresets';
 import type {
@@ -86,6 +88,7 @@ export function App() {
 
   const [rightTab, setRightTab] = useState<'renders' | 'inspector'>('renders');
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [cloudModels, setCloudModels] = useState<CloudVideoModelWithStatus[]>([]);
   const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
   const [serverFfmpeg, setServerFfmpeg] = useState<string>('Checking FFmpeg...');
 
@@ -99,6 +102,7 @@ export function App() {
   const audioBedRef = useRef<StudioAudioBed | null>(null);
   const currentTimeRef = useRef(currentTime);
   currentTimeRef.current = currentTime;
+  const autoAddedJobsRef = useRef<Set<string>>(new Set());
 
   const totalDuration = useMemo(() => {
     const videoDur = clips
@@ -119,7 +123,7 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 4000);
+    const t = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -143,10 +147,11 @@ export function App() {
 
   const refreshBackendState = useCallback(async () => {
     try {
-      const [healthRes, provRes, jobsRes] = await Promise.all([
+      const [healthRes, provRes, jobsRes, modelsRes] = await Promise.all([
         fetch('/api/health'),
         fetch('/api/providers'),
         fetch('/api/render/jobs'),
+        fetch('/api/models'),
       ]);
       if (healthRes.ok) {
         const h = await healthRes.json();
@@ -155,6 +160,10 @@ export function App() {
       if (provRes.ok) {
         const p = await provRes.json();
         setProviders(p.providers || []);
+      }
+      if (modelsRes.ok) {
+        const m = await modelsRes.json();
+        setCloudModels(m.models || []);
       }
       if (jobsRes.ok) {
         const j = await jobsRes.json();
@@ -169,6 +178,57 @@ export function App() {
     refreshBackendState();
   }, [refreshBackendState]);
 
+  // Poll live GPU jobs every 2.5s while any cloud job is queued/rendering
+  useEffect(() => {
+    const hasActiveJob = renderJobs.some((j) => j.status === 'queued' || j.status === 'rendering');
+    if (!hasActiveJob) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch('/api/render/jobs');
+        if (!res.ok) return;
+        const data = (await res.json()) as { jobs: RenderJob[] };
+        const latest = data.jobs || [];
+        setRenderJobs(latest);
+        for (const job of latest) {
+          if (
+            job.engine === 'provider-api' &&
+            job.status === 'completed' &&
+            job.outputUrl &&
+            !autoAddedJobsRef.current.has(job.id)
+          ) {
+            autoAddedJobsRef.current.add(job.id);
+            getCachedVideo(job.outputUrl);
+            const newId = `ai-vid-${Date.now()}`;
+            setClips((prev) => {
+              const end = prev
+                .filter((c) => c.track === 'video')
+                .reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
+              return repackVideoTrack([
+                ...prev,
+                {
+                  id: newId,
+                  name: job.title.slice(0, 26),
+                  track: 'video',
+                  sourceType: 'cinema',
+                  startTime: end,
+                  duration: job.durationSec || 5,
+                  videoUrl: job.outputUrl,
+                  colorGrade: 'clean-rec709',
+                  transition: 'crossfade',
+                },
+              ]);
+            });
+            setSelectedClipId(newId);
+            showToast(`Real AI video "${job.title}" completed and added to timeline!`);
+          }
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [renderJobs, showToast]);
+
   // Draw current frame whenever state updates
   const drawAtTime = useCallback(
     (timeSec: number) => {
@@ -182,19 +242,23 @@ export function App() {
   );
 
   useEffect(() => {
+    syncTimelineVideos(clips, currentTime, isPlaying, audioMuted);
     drawAtTime(currentTime);
-    // Re-draw shortly after image loads settle
     const t = window.setTimeout(() => drawAtTime(currentTimeRef.current), 260);
     return () => window.clearTimeout(t);
-  }, [drawAtTime, currentTime, canvasSize]);
+  }, [drawAtTime, currentTime, canvasSize, clips, isPlaying, audioMuted]);
 
   // Playback animation loop
   useEffect(() => {
     if (!isPlaying) {
       audioBedRef.current?.stop();
+      syncTimelineVideos(clips, currentTimeRef.current, false, audioMuted);
       return;
     }
-    if (!audioMuted) {
+    const activeClipHasRealVideo = clips.some(
+      (c) => c.track === 'video' && c.videoUrl && currentTimeRef.current >= c.startTime && currentTimeRef.current < c.startTime + c.duration,
+    );
+    if (!audioMuted && !activeClipHasRealVideo) {
       audioBedRef.current?.start(audioMood, 0.28);
     }
 
@@ -215,6 +279,7 @@ export function App() {
       }
       currentTimeRef.current = next;
       setCurrentTime(next);
+      syncTimelineVideos(clips, next, true, audioMuted);
       drawAtTime(next);
       rafId = requestAnimationFrame(tick);
     };
@@ -224,7 +289,7 @@ export function App() {
       cancelAnimationFrame(rafId);
       audioBedRef.current?.stop();
     };
-  }, [isPlaying, totalDuration, loopPlayback, drawAtTime, audioMuted, audioMood]);
+  }, [isPlaying, totalDuration, loopPlayback, drawAtTime, audioMuted, audioMood, clips]);
 
   // Keyboard transport shortcuts (Space = Play/Pause)
   useEffect(() => {
@@ -256,6 +321,63 @@ export function App() {
     } catch (err) {
       showToast(`Upload error: ${(err as Error).message}`);
       return null;
+    }
+  };
+
+  const handleUploadVideoClip = async (file: File): Promise<void> => {
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Video upload failed');
+      const videoUrl = data.url as string;
+      getCachedVideo(videoUrl);
+      handleAddClip({
+        name: file.name.replace(/\.[^.]+$/, '').slice(0, 26) || 'Uploaded Video',
+        track: 'video',
+        sourceType: 'upload',
+        duration: 6,
+        videoUrl,
+        colorGrade: 'clean-rec709',
+        transition: 'crossfade',
+      });
+      showToast(`Imported real video "${file.name}" onto timeline.`);
+    } catch (err) {
+      showToast(`Video import error: ${(err as Error).message}`);
+    }
+  };
+
+  const handleGenerateCloudVideo = async (payload: {
+    modelId: string;
+    prompt: string;
+    duration: number;
+    assetUrl?: string;
+  }) => {
+    setIsBusy(true);
+    setRightTab('renders');
+    try {
+      const res = await fetch('/api/generate/cloud-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          aspectRatio,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.needsKey) {
+          setShowProvidersModal(true);
+        }
+        throw new Error(data.error || 'Cloud GPU generation failed');
+      }
+      await refreshBackendState();
+      showToast(`Submitted real GPU video job (${data.job.title}) — polling live progress...`);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setIsBusy(false);
     }
   };
 
@@ -730,11 +852,15 @@ export function App() {
               aspectRatio={aspectRatio}
               audioMood={audioMood}
               providers={providers}
+              cloudModels={cloudModels}
               onAddClip={handleAddClip}
               onLoadMoviePreset={handleLoadMoviePreset}
+              onGenerateCloudVideo={handleGenerateCloudVideo}
+              onOpenProviders={() => setShowProvidersModal(true)}
               onRenderCinemaShot={handleRenderCinemaShot}
               isBusy={isBusy}
               onUploadFile={handleUploadFile}
+              onUploadVideoClip={handleUploadVideoClip}
             />
           )}
 
@@ -933,14 +1059,34 @@ export function App() {
                           playsInline
                           className="job-video-preview"
                         />
-                        <a
-                          href={job.outputUrl}
-                          download={`${job.id}.mp4`}
-                          className="btn btn-sm btn-primary"
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <Download size={12} /> Download Master MP4
-                        </a>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <a
+                            href={job.outputUrl}
+                            download={`${job.id}.mp4`}
+                            className="btn btn-sm btn-primary"
+                            style={{ textDecoration: 'none', flex: 1 }}
+                          >
+                            <Download size={12} /> Download MP4
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              getCachedVideo(job.outputUrl);
+                              handleAddClip({
+                                name: job.title.slice(0, 26),
+                                track: 'video',
+                                sourceType: 'cinema',
+                                duration: job.durationSec || 5,
+                                videoUrl: job.outputUrl,
+                                colorGrade: 'clean-rec709',
+                                transition: 'crossfade',
+                              });
+                            }}
+                          >
+                            + Timeline
+                          </button>
+                        </div>
                       </>
                     )}
 

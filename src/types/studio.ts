@@ -3,13 +3,26 @@ export type StudioMode = 'cinema' | 'shorts' | 'motion' | 'avatar' | 'timeline';
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 
 export type ProviderId =
-  | 'local-ffmpeg'
+  | 'fal-ai'
+  | 'replicate'
   | 'google-veo'
   | 'openai-sora'
   | 'runway-gen4'
   | 'kling-ai'
   | 'elevenlabs'
-  | 'heygen';
+  | 'heygen'
+  | 'local-ffmpeg';
+
+export interface CloudVideoModel {
+  id: string;
+  provider: 'fal-ai' | 'replicate';
+  name: string;
+  endpoint: string;
+  mode: 'text-to-video' | 'image-to-video';
+  supportsAudio?: boolean;
+  defaultDuration: number;
+  tagline: string;
+}
 
 export type CameraMotion =
   | 'dolly-in'

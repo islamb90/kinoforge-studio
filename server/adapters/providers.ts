@@ -17,50 +17,59 @@ interface ProviderCatalogItem {
 
 const CATALOG: ProviderCatalogItem[] = [
   {
-    id: 'local-ffmpeg',
-    name: 'Local FFmpeg Cinema Engine',
-    category: 'engine',
-    isLocal: true,
-    modelName: 'FFmpeg 6.x H.264 + Procedural Synth',
-    docsUrl: 'https://ffmpeg.org/documentation.html',
+    id: 'fal-ai',
+    name: 'fal.ai Unified Video Gateway (Recommended)',
+    category: 'video',
+    modelName: 'Veo 3 · Veo 2 · Kling 2.1 · Luma Ray 2 · Hailuo 02 · Wan 2.1',
+    docsUrl: 'https://fal.ai/dashboard/keys',
     description:
-      'Built-in zero-key renderer for 2.39:1 CinemaScope motion, Kodak/Dune LUTs, kinetic captions, waveform avatars, and H.264 MP4 mastering.',
-    envVar: 'LOCAL_ENGINE',
+      'One API key unlocks real GPU generative video across Google Veo 3 (with audio), Kling 2.1 Master (T2V & I2V), Luma Ray 2, MiniMax Hailuo 02, and Wan 2.1.',
+    envVar: 'FAL_KEY',
+  },
+  {
+    id: 'replicate',
+    name: 'Replicate Multi-Model Video Gateway',
+    category: 'video',
+    modelName: 'Veo 3 · Kling v2.1 · Luma Ray 2 · Wan 2.1',
+    docsUrl: 'https://replicate.com/account/api-tokens',
+    description:
+      'One API token runs real GPU video diffusion models including Veo 3, Kling v2.1, Luma Ray 2 720p, and Wan 2.1.',
+    envVar: 'REPLICATE_API_TOKEN',
   },
   {
     id: 'google-veo',
-    name: 'Google Veo 2 (Gemini API)',
+    name: 'Google Veo 2 (Direct Gemini API)',
     category: 'video',
     modelName: 'veo-2.0-generate-001',
     docsUrl: 'https://ai.google.dev/gemini-api/docs/video',
-    description: 'Cinematic text-to-video and image-to-video generation with physical camera choreography.',
+    description: 'Direct Gemini API text-to-video and image-to-video generation.',
     envVar: 'GEMINI_API_KEY',
   },
   {
     id: 'openai-sora',
-    name: 'OpenAI Sora',
+    name: 'OpenAI Sora (Direct)',
     category: 'video',
     modelName: 'sora-2',
     docsUrl: 'https://platform.openai.com/docs',
-    description: 'High-coherence multi-shot video synthesis and storyboard extension.',
+    description: 'Direct OpenAI Sora multi-shot video synthesis.',
     envVar: 'OPENAI_API_KEY',
   },
   {
     id: 'runway-gen4',
-    name: 'Runway Gen-4 Turbo',
+    name: 'Runway Gen-4 Turbo (Direct)',
     category: 'video',
     modelName: 'gen4_turbo',
     docsUrl: 'https://docs.dev.runwayml.com/',
-    description: 'Keyframe image-to-video animation with director camera trajectories.',
+    description: 'Direct Runway keyframe image-to-video animation.',
     envVar: 'RUNWAY_API_KEY',
   },
   {
     id: 'kling-ai',
-    name: 'Kling AI Cinema',
+    name: 'Kling AI Cinema (Direct)',
     category: 'video',
     modelName: 'kling-v2-master',
     docsUrl: 'https://docs.qingque.cn/',
-    description: 'Fluid long-take character motion and photorealistic lighting simulation.',
+    description: 'Direct Kling character motion and lighting synthesis.',
     envVar: 'KLING_API_KEY',
   },
   {
@@ -80,6 +89,17 @@ const CATALOG: ProviderCatalogItem[] = [
     docsUrl: 'https://docs.heygen.com/',
     description: 'Studio talking-head avatars and frame-accurate multilingual lip synchronization.',
     envVar: 'HEYGEN_API_KEY',
+  },
+  {
+    id: 'local-ffmpeg',
+    name: 'Local FFmpeg Mastering & Compositor',
+    category: 'engine',
+    isLocal: true,
+    modelName: 'FFmpeg 6.x H.264 Timeline Stitcher',
+    docsUrl: 'https://ffmpeg.org/documentation.html',
+    description:
+      'Built-in H.264 MP4 trimmer, LUT grader, CinemaScope letterboxer, caption burner, and multi-clip video stitcher.',
+    envVar: 'LOCAL_ENGINE',
   },
 ];
 
@@ -156,17 +176,30 @@ export async function testProviderConnection(
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
   const started = Date.now();
   if (id === 'local-ffmpeg') {
-    return { ok: true, latencyMs: 1, message: 'Local FFmpeg Cinema Engine ready (zero keys required).' };
+    return { ok: true, latencyMs: 1, message: 'Local FFmpeg Mastering Engine ready.' };
   }
 
   const key = getProviderKey(id);
   if (!key) {
-    return { ok: false, latencyMs: 0, message: 'No API key saved yet. Add a key or save via credential prompt.' };
+    return { ok: false, latencyMs: 0, message: 'No API key saved yet. Add a key to generate real AI video.' };
   }
 
   try {
     let res: Response;
-    if (id === 'google-veo') {
+    if (id === 'fal-ai') {
+      res = await fetch('https://queue.fal.run/fal-ai/veo2/requests/00000000-0000-0000-0000-000000000000/status', {
+        headers: { Authorization: `Key ${key}` },
+      });
+      const latencyMs = Date.now() - started;
+      if (res.status === 404 || res.status === 422 || res.ok) {
+        return { ok: true, latencyMs, message: `fal.ai key authenticated cleanly (${latencyMs}ms). Ready for Veo 3, Kling 2.1, Luma Ray 2 & Wan 2.1.` };
+      }
+      return { ok: false, latencyMs, message: `fal.ai returned HTTP ${res.status} (${res.statusText}).` };
+    } else if (id === 'replicate') {
+      res = await fetch('https://api.replicate.com/v1/account', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+    } else if (id === 'google-veo') {
       res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
       );
@@ -187,7 +220,6 @@ export async function testProviderConnection(
         headers: { 'X-Api-Key': key },
       });
     } else {
-      // kling-ai
       res = await fetch('https://api.klingai.com/v1/videos/text2video', {
         method: 'GET',
         headers: { Authorization: `Bearer ${key}` },

@@ -12,9 +12,14 @@ import type {
 } from '../src/types/studio.js';
 import { ASPECT_RESOLUTIONS } from '../src/types/studio.js';
 import {
+  CLOUD_VIDEO_MODELS,
+  startCloudAiVideoJob,
+} from './adapters/cloudVideo.js';
+import {
   dispatchExternalVideoProvider,
   dispatchHeyGenAvatar,
   generateShortsStoryboard,
+  getProviderKey,
   listProviders,
   removeProviderKey,
   saveProviderKey,
@@ -29,8 +34,10 @@ import {
   getFfmpegVersion,
   getRenderJob,
   listRenderJobs,
+  registerRenderJob,
   renderCinemaClip,
   renderTimelineServerSide,
+  resolveAssetPath,
   transcodeCanvasCaptureToMp4,
 } from './ffmpegEngine.js';
 
@@ -64,6 +71,89 @@ app.get('/api/health', async (_req, res) => {
     ffmpeg: ffmpegVersion,
     renderJobs: listRenderJobs().length,
   });
+});
+
+// Unified multi-model cloud AI video catalog (fal.ai + Replicate)
+app.get('/api/models', (_req, res) => {
+  const models = CLOUD_VIDEO_MODELS.map((m) => ({
+    ...m,
+    configured: Boolean(getProviderKey(m.provider)),
+  }));
+  res.json({ models });
+});
+
+// Real async generative AI video endpoint (NO fake still-image fallback)
+app.post('/api/generate/cloud-video', async (req, res) => {
+  const {
+    modelId = 'fal-kling-21-t2v',
+    prompt = '',
+    aspectRatio = '16:9',
+    duration = 5,
+    assetUrl,
+  } = req.body as {
+    modelId?: string;
+    prompt?: string;
+    aspectRatio?: AspectRatio;
+    duration?: number;
+    assetUrl?: string;
+  };
+
+  if (!prompt.trim()) {
+    res.status(400).json({ error: 'Prompt is required to generate real AI video.' });
+    return;
+  }
+
+  const model = CLOUD_VIDEO_MODELS.find((m) => m.id === modelId);
+  if (!model) {
+    res.status(400).json({ error: `Unknown model: ${modelId}` });
+    return;
+  }
+
+  if (!getProviderKey(model.provider)) {
+    const envVar = model.provider === 'fal-ai' ? 'FAL_KEY' : 'REPLICATE_API_TOKEN';
+    res.status(400).json({
+      error: `${model.name} requires ${envVar}. Open Providers to add your key (no fake still-image fallback).`,
+      needsKey: model.provider,
+    });
+    return;
+  }
+
+  const spec = ASPECT_RESOLUTIONS[aspectRatio]?.hd ?? ASPECT_RESOLUTIONS['16:9'].hd;
+  const id = `ai-${model.id}-${Date.now()}`;
+  const job = {
+    id,
+    title: `${model.name.split(' (')[0]} · ${prompt.slice(0, 32)}`,
+    status: 'queued' as const,
+    progress: 5,
+    format: 'mp4' as const,
+    width: spec.width,
+    height: spec.height,
+    fps: 24,
+    engine: 'provider-api' as const,
+    durationSec: duration,
+    logs: [`Queued real GPU video generation on ${model.name}...`],
+    createdAt: new Date().toISOString(),
+  };
+  registerRenderJob(job);
+
+  const imageFilePath = model.mode === 'image-to-video' && assetUrl ? resolveAssetPath(assetUrl) : undefined;
+
+  // Fire async GPU queue + polling loop without blocking HTTP response
+  void startCloudAiVideoJob({
+    modelId,
+    prompt,
+    aspectRatio,
+    duration,
+    imageFilePath,
+    job,
+    rendersDir: RENDERS_DIR,
+  }).catch((err: Error) => {
+    job.status = 'failed';
+    job.error = err.message;
+    job.logs.push(err.message);
+  });
+
+  res.status(202).json({ job });
 });
 
 // Provider vault endpoints
